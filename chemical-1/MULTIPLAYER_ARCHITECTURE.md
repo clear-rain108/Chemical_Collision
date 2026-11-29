@@ -1321,3 +1321,45 @@ parts.append("logs=%d" % log_messages.size())
 
 负向自检：把 `GameModes.cooling_enabled()` 硬改成 `return true` → M0/M2/M3/M8 立刻 9 项转红。
 
+---
+
+### D.17 音效只在 UI 层，联机每台机器各响一次（D25）
+
+**一句话**：音频是纯本地表现，**不进** `config`、**不进** `state_hash`、**不进** `to_snapshot()`；
+`GameManager` / `NetSession` / `NetProtocol` / `ActionRouter` 里一个音频符号都没有（协议仍是 v4）。
+
+#### 为什么一点都不能进协议
+
+- 音量 / 静音是本机偏好，不是局面。进 `config` 会让「客人静音」变成「房间配置差异」，
+  严重时两端 `state_hash` 分叉 —— 而 D23 刚把指纹收紧到「只放影响合法性的东西」。
+- `NetSession` 要能无渲染跑在主机上（AI 代打、自动化测试、以后可能的专用服务器）。
+  引擎层一旦 `play()`，headless 主机就得解码音频。
+
+守门测试 `verify_sfx_hooks.gd` S11 直接扫这 4 个文件的源码，出现 `AudioStream` / `Server` / `Sfx` 即红。
+
+#### 声音从哪来（每台机器各一次）
+
+| 局面 | 触发点 | 结果 |
+|---|---|---|
+| 单机出牌 | `GameFlow._handle_result(0)` → `_capture_play_fly_in` | 落桌音 + 牌型补音 |
+| 主机自己出牌 | `submit()` 当场落子 → `state_applied` → `OnlineUI._note_net_event(ev)` | 同上 |
+| 客人出牌 / 远端动作 | 收包重放 → `state_applied` → 同一条 `_note_net_event(ev)` | 同上 |
+| 客人被拒 | `intent_rejected` → `play_error()` | 错误音 |
+| 主机当场拒绝 | `_dispatch_result(负码)` 尾巴 → `play_error()` | 错误音 |
+| 任何人换手 | `_refresh_ui()` → `note_turn(gm)` | 回合音（双键令牌，见 AUDIO_SFX.md §4.2） |
+
+关键点：**播放只挂在回调上**。`state_applied` 每台机器每笔事件各收一次 →
+主机代打 AI 时，客人不会听到两遍（客人只收一次事件）。
+
+#### 联机下为什么 `_handle_result` 不参与出牌音
+
+主机自己的一手在 `ActionRouter.submit()` 里当场落子（返回 `0`），
+`_dispatch_result(0)` 直接 `return`（不调 `_handle_result`）；客人在 `awaiting_reply` 期间也只刷面板。
+所以联机的「落桌 / 族炸 / 化合物」全部由 `_note_net_event()` 补齐，两条路互不重叠。
+
+#### 复核清单（加新的联机事件时）
+
+1. 新事件类型要不要给声音？只在 `_note_net_event()` 的 `match` 里加，别去 `NetSession` 里加；
+2. 事件会不会在同一台机器上重复送达（重连 / 重放）？`replay_events()` 不发信号，安全；
+3. 新声音会不会每帧响？凡是挂在 `_refresh_ui` 上的都必须有令牌（参考 `note_turn`）。
+

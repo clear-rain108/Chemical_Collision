@@ -30,6 +30,8 @@ func _build_start_page() -> void:
 	_ui._build_supp_rules_page()
 	# D24：对局模式小页（同上，盖在开始页之上，默认隐藏）
 	_ui._build_mode_page()
+	# D25：音效小页（同上）
+	_ui._build_audio_page()
 	# Step 4：房间页（同样盖在开始页之上，默认隐藏）
 	_ui._build_room_page()
 
@@ -263,6 +265,9 @@ func _start_page_buttons() -> void:
 	_ui.start_page.add_child(_start_make_secondary("RoomEntryBtn", "联机对战", Vector2(582, 486), Vector2(124, 52)))
 	_ui.start_page.add_child(_start_make_secondary("TutorialBtn", "教学引导", Vector2(446, 546), Vector2(260, 46)))
 	_ui.start_page.add_child(_start_make_ghost("ExitButton", "退出程序", Vector2(476, 598), Vector2(200, 34)))
+	# D25：音效小页入口。与「退出程序」同一行右侧：ExitButton 476~676，这里 700~870
+	# （中间 24px 间距）。纵向不再往下：开始页已经排到 632，加高就出屏了。
+	_ui.start_page.add_child(_start_make_ghost("AudioEntryBtn", "音效 ▸", Vector2(700, 598), Vector2(170, 34)))
 
 
 

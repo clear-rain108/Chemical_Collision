@@ -56,8 +56,9 @@
 chemical-1/
 ├── project.godot                      ← 引擎配置
 ├── Main.tscn                          ← 6 页场景
+├── audio/sfx/                         ← 8 个程序合成音效（16-bit PCM / 48 kHz / 单声道，共 166 KB；D25）
 ├── scripts/
-│   ├── GameUI.gd                      ← 门面：状态/常量/装配/_refresh_ui 编排/全部同名转发（2049 行）
+│   ├── GameUI.gd                      ← 门面：状态/常量/装配/_refresh_ui 编排/全部同名转发（2189 行）
 │   ├── CardData.gd                    ← 数据模型：13属性+16族常量+序列化
 │   ├── CardDatabase.gd                ← 牌库：29种元素(卤族10/高8/主6/副4)=182张
 │   ├── PlayerManager.gd               ← 人数规划：PlayerInfo类/玩家创建/发牌/手牌上限
@@ -70,10 +71,11 @@ chemical-1/
 │   ├── TutorialController.gd          ← 教程状态机：关卡初始化/预设手牌/进度检查
 │   ├── HelpContent.gd                 ← 帮助中心内容：3 Tab 卡片数据（静态）
 │   ├── HintAdvisor.gd                 ← 提示：只读候选 + validate_play 交叉验证
-│   ├── ui/                            ← 11 个 UI 模块（RefCounted，只持 _ui 回引；见 §8.0）
+│   ├── ui/                            ← 12 个 UI 模块（RefCounted，只持 _ui 回引；见 §8.0）
 │   │   ├── UITheme / TouchMetrics / Toast / PageRouter / CardMotion
-│   │   └── HandView / TableArea / SidePanels / ActionPanel / ToolRow / VoteUI
-│   ├── pages/                         ← PageChrome / StartPage / SuppRulesPage / ModePage
+│   │   ├── HandView / TableArea / SidePanels / ActionPanel / ToolRow / VoteUI
+│   │   └── Sfx（音频层：总线 / 播放器池 / 音量静音 / 事件音效，D25）
+│   ├── pages/                         ← PageChrome / StartPage / SuppRulesPage / ModePage / AudioPage
 │   │                                    HelpPage / EndPage / TutorialPage / RoomPage
 │   ├── game/                          ← GameFlow（开局/结果/步骤重置）/ HintFlow（提示）
 │   ├── tutorial/                      ← Level0Overlay（第零关 Phase1~3）
@@ -85,10 +87,11 @@ chemical-1/
 │   ├── move_funcs.gd                  ← 搬运工具（切片时整段搬方法）
 │   ├── gen_facade_list.gd             ← 生成 verify_ui_facade 的方法清单
 │   └── unprefix_siblings.gd           ← 搬完还原「同模块兄弟方法」的调用前缀
-├── tests/                             ← 53 套 verify_*.gd + net_smoke.gd（多进程真机联机冒烟）
+├── tests/                             ← 56 套 verify_*.gd + net_smoke.gd（多进程真机联机冒烟）
 ├── CHEMICAL_COLLISION_GAME.md         ← 游戏设计文档
 ├── GAMEPLAY_RULES.md                  ← 玩法规则文档
 ├── ARCHITECTURE.md                    ← 本文档
+├── AUDIO_SFX.md                       ← 音频层实现说明（D25）
 ├── COLORING_DOCUMENTATION.md          ← 元素着色文档
 ├── COMPOUND_MECHANISM_COMPARISON.md   ← 化合物机制对比
 └── AI_PLAYER_AUDIT.md                ← AI与玩家逻辑对照审计
@@ -394,37 +397,39 @@ tutorial · net` 的 22 个模块里（AI 策略更早拆到了 `AIPlayer.gd`）
 | 2 | **模块只持有一个 `_ui` 回引**；`create_tween()` / `get_tree()` / `queue_redraw()` / `add_child()` 一律走 `_ui.` | 模块是 `RefCounted`，没有这些方法；tween / 定时器必须挂在 root 上，否则换页即泄漏 |
 | 3 | **常量可下沉，root 必须留 `const X := ModScript.X` 别名**，root 里不写字面量 | 测试直读 `scene.CARD_W` / `scene.CARD_H`；两处写字面量迟早改一处忘一处 |
 | 4 | **不加 `class_name`**，一律 `preload` + `const`；模块 `extends RefCounted`，构造函数固定 `_init(ui)` | 沿用工程风格；`_init` 在 root 的 `_init` 里调用（早于 `_ready` 与子节点 `_ready`，转发目标必须已存在） |
-| 5 | **不改测试**：任何「必须改 `tests/*.gd` 才能过」的改动都算方案错了，回退重做 | 49 套测试是验收基线；改测试等于把尺子改短 |
+| 5 | **不改测试**：任何「必须改 `tests/*.gd` 才能过」的改动都算方案错了，回退重做 | 56 套测试是验收基线；改测试等于把尺子改短 |
 | 6 | **「闸门 + 复位」的副作用，复位必须写在所有分支都会走到的位置**；跨手 / 跨帧的副作用优先按 `turn_count` 这类令牌判定，而不是裸布尔 | Slice 2b 的手牌复用路径提前 `return`，把 `ai_triggered = false` 留在重建分支里 → 第一台 AI 打完、人类手牌没变化 → 第二台 AI 永远排不上定时器，单机对局第一手之后必卡（49 套测试全绿也照样发生，见 §8.0 刷新约定末条）。同类事故第二次出现在**引擎侧**：`_finish_clan_bomb_chain()`（族炸接炸链终局）换手却没 `turn_count += 1` → 令牌原地不动 → 单机停在「无人接炸！」后永不续局（见 §8.0 AI 排程末条） |
 
-#### 模块表（`_init()` 里的 23 个 `ui_*` 实例）
+#### 模块表（`_init()` 里的 25 个 `ui_*` 实例）
 
 | 模块 | 文件 | 行数 | 职责 |
 |---|---|---|---|
-| root | `scripts/GameUI.gd` | 2053 | 门面：常量/字段/装配/`_refresh_ui`/`_process`/全部同名转发 |
+| root | `scripts/GameUI.gd` | 2189 | 门面：常量/字段/装配/`_refresh_ui`/`_process`/`_unhandled_input`/全部同名转发 |
 | theme | `ui/UITheme.gd` | 149 | 视觉常量、`panel_style(kind)`、`card_color()`（含 StyleBox 缓存） |
 | touch | `ui/TouchMetrics.gd` | 256 | 触屏档判定/几何与字号取值/运行时开关（`--touch-ui`） |
 | toast | `ui/Toast.gd` | 90 | 右栏信息 / 警告 toast |
-| router | `ui/PageRouter.gd` | 133 | `_show_*_page` / 页面淡入 / 返回路由 |
-| motion | `ui/CardMotion.gd` | 200 | 幽灵牌飞行 / 小卡入场 / 发牌淡入 |
-| hand | `ui/HandView.gd` | 1479 | 手牌渲染 / 重叠布局 / 悬停状态机 / 命中 / 拖拽重排 / 价态面板 / **AI 排程** |
+| router | `ui/PageRouter.gd` | 140 | `_show_*_page` / 页面淡入（切页音）/ 返回路由 |
+| motion | `ui/CardMotion.gd` | 212 | 幽灵牌飞行 / 小卡入场 / 发牌淡入（出牌 / 抽牌 / 弃牌音） |
+| hand | `ui/HandView.gd` | 1489 | 手牌渲染 / 重叠布局 / 悬停状态机 / 命中 / 拖拽重排 / 价态面板 / **AI 排程** |
 | tool | `ui/ToolRow.gd` | 113 | 提示/帮助/退出三按钮样式与几何归一 |
 | table | `ui/TableArea.gd` | 317 | 顶部状态栏 + 桌面文案（含「（投票认定）」标记）+ 桌面小卡槽 |
 | side | `ui/SidePanels.gd` | 342 | 桌面小卡 / 日志面板 / 规则提醒 / 「按序 ⇅」 |
-| action | `ui/ActionPanel.gd` | 521 | 操作面板 + 出牌步骤流按钮（配不平时转「质疑投票」） |
+| action | `ui/ActionPanel.gd` | 527 | 操作面板 + 出牌步骤流按钮（配不平时转「质疑投票」） |
 | hint | `game/HintFlow.gd` | 99 | 提示按钮 → `HintAdvisor` → 自动选牌 + 说明 |
-| flow | `game/GameFlow.gd` | 507 | 开局 / 交互回调 / 结果处理 / 步骤重置 / AI 定时器落地 |
+| flow | `game/GameFlow.gd` | 519 | 开局 / 交互回调 / 结果处理 / 步骤重置 / AI 定时器落地 |
 | page | `pages/PageChrome.gd` | 249 | 页面通用零件：渐变底 / 水印 / 装饰牌 / 按钮三件套 / 入场动画 |
-| start | `pages/StartPage.gd` | 389 | 开始页（标题 / 设置卡 / 按钮区 / 内联提示） |
+| start | `pages/StartPage.gd` | 412 | 开始页（标题 / 设置卡 / 按钮区 / 内联提示） |
 | supp | `pages/SuppRulesPage.gd` | 295 | 补充规则小页（4 张规则卡 / 元素池 / 勾选摘要） |
 | mode | `pages/ModePage.gd` | 155 | 对局模式小页（候选卡按 `GameModes.ORDER` 生成 / 单选 / 摘要回写） |
 | help | `pages/HelpPage.gd` | 499 | 帮助中心（3 Tab 懒加载 / 卡片 / 图鉴小卡） |
 | end | `pages/EndPage.gd` | 257 | 结算页（结算卡 / 统计块 / 按钮去向 / 淡入） |
 | tut | `pages/TutorialPage.gd` | 177 | 教学引导页（三张关卡卡 / 进出路由 / 错峰入场） |
 | level0 | `tutorial/Level0Overlay.gd` | 517 | 第零关 Phase1~3（高亮框 / 引导按钮 / 规则提醒） |
-| online | `net/OnlineUI.gd` | 357 | 联机接线：会话装配 / 座位视角 / 权威事件回调 / 投票三信号转发 / 每帧推进 |
+| online | `net/OnlineUI.gd` | 382 | 联机接线：会话装配 / 座位视角 / 权威事件回调（含事件音）/ 投票三信号转发 / 每帧推进 |
 | room | `pages/RoomPage.gd` | 662 | 房间页（建房 / 加入 / 座位表 / 开局闸门 / 收尾） |
 | vote | `ui/VoteUI.gd` | 352 | 化合物质疑投票遮罩（只读快照：牌面 / 票型分母 / 倒计时 / 两个按钮） |
+| sfx | `ui/Sfx.gd` | 450 | 音频层（D25）：三条总线 / 9 个播放器 / 音量与静音 / 持久化 / 事件音效 |
+| audio | `pages/AudioPage.gd` | 207 | 音效小页（D25）：静音开关 / 两条推子 / 试听 / 入口文案同步 |
 
 > 行数是 2026-11-18 的快照，只用于判断「这次改动是不是搬对了地方」，不是契约。
 
@@ -445,11 +450,14 @@ func _process(delta: float) -> void:
 - 单机时 `net_session == null`，`_update_net()` 立刻返回，等于不存在。
 - 新模块**不许**自己起 `_process` / 常驻 `Timer`：要每帧做事就回到这里加一行转发，
   否则「谁在每帧跑」会散落在 21 个文件里，掉帧时无法定位。
+- root 还独占 `_unhandled_input`：目前只有一件事 —— `M` 键切换静音（D25）。
+  用 `_unhandled_input` 而不是 `_input`，`LineEdit` / `SpinBox` 抢焦点时不会误触发。
 
 #### 刷新约定（`_refresh_ui()` 是全量刷新的唯一入口）
 
 ```gdscript
 _refresh_ui()                     # 出牌 / 跳过 / 弃牌 / 联机 state_applied / 换人 / 教程推进 都调它
+  ├─ note_turn(game_manager)      # 回合音（D25）：令牌没变就不响，见 AUDIO_SFX.md §4.2
   ├─ _update_info_label()         # 牌权状态
   ├─ _update_table_label()        # 桌面文案 + 桌面小卡（内容签名复用）
   ├─ _update_status_bar()         # 顶部状态栏（当前玩家/手牌/牌库/桌面）
@@ -478,9 +486,9 @@ _refresh_ui()                     # 出牌 / 跳过 / 弃牌 / 联机 state_appl
 - **AI 排程只有一处决策点**：`HandView._update_ai_schedule()`，复用分支与重建分支末尾都会调它（0 个别的调用点）。
   - 非 AI 回合 / 联机（`net_session != null`）→ `ai_triggered = false`、`ai_armed_turn = -1`、`ai_armed_actor = -1`；
   - AI 回合且令牌 `(ai_armed_turn, ai_armed_actor)` 与当前 `(gm.turn_count, 行动者 instance_id)` 不一致
-    → 置 `ai_triggered = true`、记下令牌，并起 **1.5s** 定时器；
+	→ 置 `ai_triggered = true`、记下令牌，并起 **1.5s** 定时器；
   - 定时器到点（`GameFlow._ai_auto_play()`，联机直接 return）→ 先把 `ai_triggered` 还成 `false`，
-    再由 `auto_play()` 内部那次 `_refresh_ui()` 为下一家重新排程。
+	再由 `auto_play()` 内部那次 `_refresh_ui()` 为下一家重新排程。
   令牌是**双键**：回合号 `gm.turn_count` + 行动者 `get_instance_id()`（存 `ai_armed_actor`），任一变化都重新排程。
   单看回合号是不够的：引擎只要漏一次 `turn_count += 1`（实测：`_finish_clan_bomb_chain()` 族炸接炸链终局），
   第二台 AI 就永远等不到新令牌 → 单机停在「无人接炸！」卡死；双键下漏 `+1` 只是少一层「一手一号」保护。

@@ -51,6 +51,9 @@ const Level0OverlayScript = preload("res://scripts/tutorial/Level0Overlay.gd")
 const OnlineUIScript = preload("res://scripts/net/OnlineUI.gd")
 const RoomPageScript = preload("res://scripts/pages/RoomPage.gd")
 const VoteUIScript = preload("res://scripts/ui/VoteUI.gd")
+# 音频层（D25）：纯表现层，只被 UI 调；引擎层不出现任何音频符号
+const SfxScript = preload("res://scripts/ui/Sfx.gd")
+const AudioPageScript = preload("res://scripts/pages/AudioPage.gd")
 
 # 模块实例：_init 里创建（见下方 _init 的注释）。
 # 命名避开 Control 自带的 theme / 已用的 toast_layer，统一 ui_ 前缀。
@@ -77,6 +80,8 @@ var ui_level0 = null                     # 第零关引导覆盖层（三步流�
 var ui_online = null                     # 联机接线（会话装配 / 座位视角 / 权威事件回调 / 每帧推进）
 var ui_room = null                       # 房间页（建房 / 加入 / 座位表 / 开局闸门 / 收尾）
 var ui_vote = null                       # 化合物质疑投票遮罩（D22 联机；单机恒不开）
+var ui_sfx = null                        # 音频层（D25：总线 / 播放器 / 音量静音 / 事件音效）
+var ui_audio = null                      # 音效小页（D25：开始页「音效 ▸」）
 
 # ============================================================
 # 一、页面引用
@@ -409,6 +414,8 @@ func _init() -> void:
 	ui_online = OnlineUIScript.new(self)
 	ui_room = RoomPageScript.new(self)
 	ui_vote = VoteUIScript.new(self)
+	ui_sfx = SfxScript.new(self)
+	ui_audio = AudioPageScript.new(self)
 
 
 # ============================================================
@@ -426,6 +433,9 @@ func _ready() -> void:
 	_net_trace = net_trace_requested(touch_profile_args())
 	if _net_trace:
 		print("[net] 追踪已开启（--net-trace）：每笔权威事件打一行，可用 adb logcat -s godot:V 收")
+	# 音频（D25）：必须在任何页面构建 / 首次点按之前就绪 ——
+	# 总线、播放器、user://settings.cfg 里的音量与静音都在 setup() 里落地。
+	ui_sfx.setup()
 	_ensure_page_backdrop()   # 必须先于任何页面淡入，否则第一帧会闪出窗口清屏色
 	_setup_pages()
 	_show_start_page()
@@ -508,6 +518,10 @@ func _setup_pages() -> void:
 	var mode_entry = _start_child("ModeEntryBtn")
 	if mode_entry:
 		mode_entry.pressed.connect(_open_mode_page)
+	# 音效小页（D25）：开始页底部「音效 ▸」→ 静音 / 音量 / 试听
+	var audio_entry = _start_child("AudioEntryBtn")
+	if audio_entry:
+		audio_entry.pressed.connect(_open_audio_page)
 	# 房间页（Step 4）：开始页「联机对战」→ 建房 / 加入。
 	# 页内按钮在 _build_room_page() 里已用回调绑定，这里不再 connect（否则报已连接）
 	var room_entry = _start_child("RoomEntryBtn")
@@ -716,6 +730,22 @@ var _mode_page: Control = null
 var _game_mode: int = GameModesScript.Id.STANDARD
 
 # ------------------------------------------------------------
+# 音频（D25，scripts/ui/Sfx.gd）：状态留在 root，模块只经 _ui 读写。
+#   · 音量是 0~1 的线性推子，落盘时存原值（user://settings.cfg）；
+#   · 回合音令牌 = (GM 实例, 行动者, turn_count)，见 Sfx.note_turn()：
+#     为什么不用 turn_count 单键 —— _finish_clan_bomb_chain() 漏加 +1 时
+#     单键会漏响（D23 那个坑），双键至少还能靠行动者变化响一次。
+# ------------------------------------------------------------
+var _audio_page: Control = null          # 开始页「音效 ▸」小页
+var _sfx_muted: bool = false
+var _sfx_volume: float = SfxScript.DEFAULT_SFX_VOLUME
+var _music_volume: float = SfxScript.DEFAULT_MUSIC_VOLUME
+var _sfx_turn_gm = null                  # 回合音令牌：GameManager 实例
+var _sfx_turn_seat: int = -1
+var _sfx_turn_count: int = -1
+var _page_fade_done: bool = false        # 首个页面淡入不出声（开机那一下别响）
+
+# ------------------------------------------------------------
 # 房间页（P11-C1-c Step 4，决策 D12~D17 见 MULTIPLAYER_TASKS.md）
 #   · 座位数 3~8，建房时由房主选（默认 4），创建后固定（D17）：
 #     规则层本来就吃 3~8（GameManager.MIN_PLAYERS / MAX_PLAYERS），
@@ -829,6 +859,28 @@ func _close_mode_page() -> void:
 func _sync_mode_summary() -> void:
 	ui_mode._sync_mode_summary()
 
+
+# -------- 音效小页（D25，scripts/pages/AudioPage.gd） --------
+func _build_audio_page() -> void:
+	ui_audio._build_audio_page()
+
+
+func _open_audio_page() -> void:
+	ui_audio._open_audio_page()
+
+
+func _close_audio_page() -> void:
+	ui_audio._close_audio_page()
+
+
+func _sync_audio_page() -> void:
+	ui_audio._sync_audio_page()
+
+
+# 「试听」按钮本身就是 AudioPage 里的方法；root 这份转发是给测试 / 快捷键复用的
+func _on_audio_test_pressed() -> void:
+	ui_audio._on_audio_test_pressed()
+
 # 本局模式（开始页选的）：GameFlow 在 init_game() 之前落到 GameManager，
 # 联机时客人这份会被主机下发的 config 覆盖 —— 只有房主的选择算数。
 func _selected_game_mode() -> int:
@@ -838,6 +890,31 @@ func _selected_game_mode() -> int:
 func set_game_mode(mode: int) -> void:
 	_game_mode = mode if GameModesScript.is_valid(mode) else GameModesScript.Id.STANDARD
 	_sync_mode_summary()
+
+
+# -------- 音频（D25，scripts/ui/Sfx.gd） --------
+# 为什么还留这几个转发：开始页小页 / M 键 / 测试都按 root 方法名调，
+# 与其它模块转发同一套约定（模块本身只被 ui 层直接使用）。
+func set_sfx_muted(on: bool) -> void:
+	ui_sfx.set_muted(on)
+
+
+func set_sfx_volume(pct: float) -> void:
+	ui_sfx.set_sfx_volume(pct)
+
+
+func set_music_volume(pct: float) -> void:
+	ui_sfx.set_music_volume(pct)
+
+
+# M 键快捷静音：游戏页用 toast、开始页用设置卡下方那行提示 —— 两边都不动布局
+func _toggle_mute_with_hint() -> void:
+	var on: bool = ui_sfx.toggle_mute()
+	var txt: String = "音效已关闭（M 键恢复）" if on else "音效已开启"
+	if game_page != null and game_page.visible:
+		_show_info(txt)
+	else:
+		_start_flash_rule_hint(txt)
 
 
 # -------- 以下方法已搬进 scripts/pages/PageChrome.gd（Slice 4a 纯搬运，这里只留同名转发） --------
@@ -879,7 +956,8 @@ func _start_make_toggle(node_name: String, text: String, pos: Vector2) -> Button
 # RoomEntryBtn 就这么漏过一次）—— 测试 START_INTRO_ORDER 覆盖性断言会拦住这类遗漏。
 const START_INTRO_ORDER := [
 	"StartTitle", "StartSubtitle", "StartAccent", "StartMeta", "DecorCards",
-	"SettingsCard", "StartRuleHint", "RoomEntryBtn", "StartButton", "TutorialBtn", "ExitButton",
+	"SettingsCard", "StartRuleHint", "RoomEntryBtn", "StartButton", "TutorialBtn",
+	"ExitButton", "AudioEntryBtn",
 ]
 
 
@@ -1224,6 +1302,9 @@ func _level0_make_tip_box(text: String, duration: float = 2.5) -> Control:
 # 八、UI 刷新（核心渲染循环）
 # ============================================================
 func _refresh_ui() -> void:
+	# 回合音（D25）必须放在最前面：game_over 的那条早退分支也要把令牌同步上，
+	# 否则下一局开局的第一手会被误判成「换人」而多响一次。
+	ui_sfx.note_turn(game_manager)
 	if game_manager == null or game_manager.is_game_over():
 		_show_end_page("")
 		return
@@ -1680,6 +1761,21 @@ func _process(delta: float) -> void:
 	if _drag_active:
 		return
 	_update_hand_hover()
+
+
+# -------- 桌面快捷静音（D25）：M 键在任何页面都能用 --------
+# 为什么走 _unhandled_input 而不是按钮：开始页那张设置卡已经排满（P10 的坑），
+# 游戏页状态栏 60px + 工具行三按钮的几何被 5 套测试锁死，所以只加键盘。
+# _unhandled_input 在 LineEdit / SpinBox 抢到焦点时不会触发（正在输入数字按 M
+# 不会误静音），比 _input 安全。
+func _unhandled_input(event: InputEvent) -> void:
+	if not (event is InputEventKey):
+		return
+	var key := event as InputEventKey
+	if not key.pressed or key.echo or key.keycode != KEY_M:
+		return
+	_toggle_mute_with_hint()
+	get_viewport().set_input_as_handled()
 
 
 # -------- 以下方法已搬进 scripts/ui/HandView.gd（Slice 2a 纯搬运，这里只留同名转发） --------

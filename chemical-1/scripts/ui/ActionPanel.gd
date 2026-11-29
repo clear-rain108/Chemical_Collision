@@ -339,6 +339,10 @@ func _tween_button_scale(btn: Button, target: float) -> void:
 func _on_button_hover_scale(btn: Button, entered: bool) -> void:
 	if not is_instance_valid(btn) or btn.disabled:
 		return
+	# 悬停音（D25）：开始页与操作面板的按钮共用这一条（都连到 root 的同名方法），
+	# 限流在 Sfx.play_hover() 里做：鼠标划过一排按钮只「嗒」一下。
+	if entered:
+		_ui.ui_sfx.play_hover()
 	_tween_button_scale(btn, _ui.BUTTON_HOVER_SCALE if entered else 1.0)
 
 
@@ -346,6 +350,8 @@ func _on_button_press_scale(btn: Button, down: bool) -> void:
 	if not is_instance_valid(btn) or btn.disabled:
 		return
 	if down:
+		# 点击音（D25）挂在 button_down：按下就有反馈，不用等 pressed 的回调跑完
+		_ui.ui_sfx.play_click()
 		_tween_button_scale(btn, _ui.BUTTON_PRESS_SCALE)
 	else:
 		# 松开后指针通常仍在按钮内（说明还悬停着），回到悬停尺寸；

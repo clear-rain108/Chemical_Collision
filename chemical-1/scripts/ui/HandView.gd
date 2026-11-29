@@ -774,6 +774,12 @@ func _hover_hit_index_padded(mp: Vector2, pad: float) -> int:
 # 真正执行切换：先落下旧牌再抬起新牌，信息栏顺序才不会串
 func _set_hover_index(idx: int) -> void:
 	if idx == _ui._hover_idx: return
+	# 手牌悬停音（D25）：唯一的「切到某张牌」的地方。为什么放这里而不是
+	# _apply_hover()：后者在每次整排重建后都会被重放一遍（出牌 / 抽牌各一次），
+	# 放那儿会变成「每次刷新都响」；这里只在真的换了牌时响。
+	# 限流 + 抖动在 Sfx.play_hover() 内部：扫过 8 张牌不会连响 8 次。
+	if idx >= 0:
+		_ui.ui_sfx.play_hover()
 	if _ui._hover_idx >= 0 and _ui._hover_idx < _ui.hand_buttons.size():
 		var old = _ui.hand_buttons[_ui._hover_idx]
 		if is_instance_valid(old): _ui._apply_hover(old, false)
@@ -863,6 +869,8 @@ func _on_hand_card_hover(btn: Button, hovered: bool) -> void:
 	var idx: int = _ui.hand_buttons.find(btn)
 	if hovered:
 		if _ui._hover_idx != idx:
+			# 与 _set_hover_index 同一条音（这里走的是外部直接调用 / 测试注入的路径）
+			_ui.ui_sfx.play_hover()
 			if _ui._hover_idx >= 0 and _ui._hover_idx < _ui.hand_buttons.size():
 				var old = _ui.hand_buttons[_ui._hover_idx]
 				if is_instance_valid(old): _ui._apply_hover(old, false)
@@ -1452,6 +1460,9 @@ func _apply_card_selection(index: int) -> void:
 	# （Android 需要在 export_presets 打开 permissions/vibrate，已开；桌面 / 无马达设备静默无效）
 	if _ui._touch_ui:
 		Input.vibrate_handheld(30)
+	# 选牌音（D25）：压低 6 dB + 音高 0.92，跟按钮的「嗒」区分开
+	# （一次点选 = 一声；这里不触发操作面板的点击音，那条只挂在按钮的 button_down）
+	_ui.ui_sfx.play("click", {"gain_db": -6.0, "pitch": 0.92})
 	# 只刷新这一张（Slice 2b）：旧实现走 _update_hand_buttons() 整排重建 ——
 	# 一次点选要重造 n 个 Button + 5n 个 Label、重测全部价态文本、kill 掉所有补间。
 	_refresh_card_selection_visual(index)

@@ -331,11 +331,21 @@ func _handle_result(result: int) -> void:
 		_step_reset()
 		_ui._refresh_ui()
 		_ui._replay_play_fly_in(fly_snaps)
+		# 结果音（D25）：落桌声已经在 _capture_play_fly_in 里跟幽灵牌一起响过，
+		# 这里只补「这一手是什么」——族炸 / 化合物。单质 / 顺序 / 有机物不额外加音。
+		var pat: int = _ui.game_manager.get_table_pattern() if _ui.game_manager != null else -1
+		if pat == _ui.CardPatternsScript.CardPattern.CLAN_BOMB:
+			_ui.ui_sfx.play_blast()
+		elif pat == _ui.CardPatternsScript.CardPattern.COMPOUND:
+			_ui.ui_sfx.play_compound()
 		return
 	elif result == 1:  # 打出顺序，需要选择指定牌型
 		_step_reset()
 		_show_sequence_constraint_dialog()
 		return
+	# 错误音（D25）：单机所有被拒的码（-1/-2/-3/...）都汇到这里，
+	# 联机走 OnlineUI._dispatch_result / _online_on_intent_rejected 的同类音。
+	_ui.ui_sfx.play_error()
 	var msg = "非法出牌！"
 	if result == -1:
 		# 化合物配不平 / 牌型不成立：引擎把人话原因写在 last_reject_reason 里（P14-B）。

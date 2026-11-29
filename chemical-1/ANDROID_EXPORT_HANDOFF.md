@@ -16,6 +16,11 @@ D:\Export_Godot_Pack\android_export\
 ├── release\  chemical-pre1002-release.apk    26,799,822 B   发布签名（分发 / 上架）
 └── _obsolete\chemical-pre1002-unsigned-20261102-1929.apk     签名失败留下的未签名半成品（装不上）
 ```
+> **最新（D25，2026-11-29）**：`release\chemical-pre1007.0-release.apk`（27,027,938 B，v2+v3 签名通过）。
+> 本包含音效层：8 个 PCM 音效已打进包内（`assets/.godot/imported/sfx_*.sample` 共 8 个），
+> 实现见 `AUDIO_SFX.md`。debug 包本轮未重出（音频不涉及平台差异）。
+
+
 
 > 2026-11-02 20:58 重新导出：两个包都含第零关触屏 4 项修复（提示不再推荐族炸 / 教程手牌可拖 /
 > 提示框文字不出框 / 规则提醒与日志不再叠字）与「退出教程后规则提醒残留」修复，详见 `ARCHITECTURE.md` §12.7。

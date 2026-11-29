@@ -109,6 +109,11 @@ func _capture_play_fly_in() -> Array:
 			continue
 		btn.visible = false          # 原位立刻空出来（旧按钮马上会被重建释放）
 		snaps.append({"card": btn.get_meta("card", null), "ghost": ghost})
+	# 出牌音（D25）：与「幽灵牌起飞」同拍。放这里而不是 _handle_result，
+	# 是因为捕获必须先于 _step_reset 发生（此时手牌按钮还在原位），
+	# 声音也跟着同一时刻走，听感与视觉同步。
+	if not snaps.is_empty():
+		_ui.ui_sfx.play_play()
 	return snaps
 
 
@@ -154,6 +159,9 @@ func _fly_discarded_card() -> void:
 	if ghost == null:
 		return
 	btn.visible = false
+	# 弃牌音（D25）：同一条纸声压低 10% 音高 = 「往回缩」而不是「抽出来」。
+	# 联机不会走到这里（GameFlow 在 net_session != null 时不调本函数），所以不会双响。
+	_ui.ui_sfx.play_draw(0.9)
 	_ui._fly_ghost(ghost, ghost.global_position + Vector2(0, -_ui.DISCARD_FLY_LIFT), 0.92, _ui.DISCARD_FLY_MS, 0.0)
 
 
@@ -191,6 +199,10 @@ func _animate_new_hand_cards() -> void:
 		b.set_meta("deal_in_tween", tw)
 		order += 1
 	_ui._hand_seen_cards = now_cards
+	# 抽牌 / 发牌音（D25）：整批新牌只响一声（order 是新增张数，开局 8 张也只「嘶」一次）。
+	# 为什么不用逐张响：8 张错峰 40ms 会叠成一段噪声，听着像破音。
+	if order > 0:
+		_ui.ui_sfx.play_draw()
 
 
 # 入场收尾：无论补间被谁打断，牌都必须停在布局真值上

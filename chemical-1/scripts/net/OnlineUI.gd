@@ -138,6 +138,8 @@ func _dispatch_result(code: int) -> void:
 	var why: String = _ui.action_router.last_reason() if _ui.action_router != null else ""
 	if why == "":
 		why = _ui.ActionRouterScript.describe_code(int(code))
+	# 主机当场拒绝：与单机的错误音同一条（网速快时客人听不出差别）
+	_ui.ui_sfx.play_error()
 	_ui._show_info("操作被拒绝：" + why)
 	_ui._on_back()
 
@@ -181,13 +183,36 @@ func _online_on_game_started() -> void:
 func _online_on_state_applied(_ev: Dictionary, _result: int) -> void:
 	if _ui.game_manager == null:
 		return
+	# 事件音（D25）：联机下 _handle_result 不会被调用（主机自己的一手在 submit 里
+	# 当场落子、客人靠重放），所以「落桌 / 族炸 / 化合物」要在权威事件这一层补。
+	# 每台机器各收一次 state_applied → 各响一次，不会双响。
+	_note_net_event(_ev)
 	# 主机自己的一手在 submit() 里当场落子（同步），客人靠重放；
 	# 两条路径都在这里收口：清步骤态 → 整屏重画（_refresh_ui 负责结算页）
 	_ui._step_reset()
 	_ui._refresh_ui()
 
 
+# 权威事件 → 音效（只读事件类型与落子后的桌面牌型，不改任何状态）
+func _note_net_event(ev: Dictionary) -> void:
+	var t: String = String(ev.get("type", ""))
+	if t != "play" and t != "compound_ruling":
+		return
+	if t == "compound_ruling" and not bool(ev.get("approved", false)):
+		return                       # 驳回 = 没落子，只有罚抽（抽牌音由手牌新增触发）
+	_ui.ui_sfx.play_play()
+	var gm = _ui.game_manager
+	if gm == null:
+		return
+	var pat: int = gm.get_table_pattern()
+	if pat == _ui.CardPatternsScript.CardPattern.CLAN_BOMB:
+		_ui.ui_sfx.play_blast()
+	elif pat == _ui.CardPatternsScript.CardPattern.COMPOUND:
+		_ui.ui_sfx.play_compound()
+
+
 func _online_on_intent_rejected(_seq: int, code: int) -> void:
+	_ui.ui_sfx.play_error()          # 客人侧唯一会「被拒」的路径（D2）
 	_ui._show_info("主机拒绝：" + _ui.ActionRouterScript.describe_code(int(code)))
 	_ui._step_reset()
 	_ui._refresh_ui()

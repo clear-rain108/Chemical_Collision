@@ -96,6 +96,12 @@ func _all_pages() -> Array:
 func _fade_in_page(page) -> void:
 	if page == null or not is_instance_valid(page):
 		return
+	# 页面切换音（D25）：开机第一次淡入（进开始页）不出声，之后每切一页一声。
+	# 再压 6 dB、音高 0.94 —— 它是背景提示，不该盖过按钮点击的「嗒」。
+	if _ui._page_fade_done:
+		_ui.ui_sfx.play("turn", {"gain_db": -6.0, "pitch": 0.94})
+	else:
+		_ui._page_fade_done = true
 	for p in _all_pages():
 		if p != null and is_instance_valid(p) and p != page:
 			p.modulate.a = 1.0
@@ -109,6 +115,7 @@ func _fade_in_page(page) -> void:
 
 func _show_start_page() -> void:
 	_ui._close_supp_rules()   # 从结束页 / 帮助页回来时不能还停在上一次打开的小页上
+	_ui._close_audio_page()   # 音效小页同理（D25：关闭时顺手把推子落盘）
 	# Step 4：回开始页 = 离开房间（关会话 + 断开装配，D13）。没有会话时是空操作
 	_ui._close_room_page()
 	# 回开始页 = 开新局：上一个房间 / 上一局的联机终止提示一律作废
