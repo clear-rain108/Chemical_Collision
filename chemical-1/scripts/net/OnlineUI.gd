@@ -200,15 +200,8 @@ func _note_net_event(ev: Dictionary) -> void:
 		return
 	if t == "compound_ruling" and not bool(ev.get("approved", false)):
 		return                       # 驳回 = 没落子，只有罚抽（抽牌音由手牌新增触发）
-	_ui.ui_sfx.play_play()
-	var gm = _ui.game_manager
-	if gm == null:
-		return
-	var pat: int = gm.get_table_pattern()
-	if pat == _ui.CardPatternsScript.CardPattern.CLAN_BOMB:
-		_ui.ui_sfx.play_blast()
-	elif pat == _ui.CardPatternsScript.CardPattern.COMPOUND:
-		_ui.ui_sfx.play_compound()
+	# 落桌 + 牌型音走 root 的同一份实现（D25.1）：单机 AI / 联机 / 人类出牌三处口径一致
+	_ui._play_table_sound()
 
 
 func _online_on_intent_rejected(_seq: int, code: int) -> void:

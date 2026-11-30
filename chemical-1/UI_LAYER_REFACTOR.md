@@ -88,8 +88,8 @@ PlayerManager / AIPlayer / GameLogger）的验证脚本。本次是同一套做�
 | 20 | `scripts/game/HintFlow.gd` | 92–98、4669–4750 | 90 | 提示按钮 → HintAdvisor |
 | 21 | `scripts/net/OnlineUI.gd` | 112–122、6677–7007 | 350 | `attach_session`/`_update_net`/`_online_on_*` |
 | 22 | `scripts/ui/VoteUI.gd`（D22 新增，非搬运） | — | 352 | 化合物质疑投票遮罩：只读快照画牌面 / 票型分母 / 倒计时 + 两个按钮（挂 `OverlayLayer`） |
-| 23 | `scripts/ui/Sfx.gd`（D25 新增，非搬运） | — | 450 | 音频层：三条总线（SFX / UI / Music）+ 主总线 Limiter / 9 个播放器 / 音量与静音（`user://settings.cfg`）/ 事件音效入口 |
-| 24 | `scripts/pages/AudioPage.gd`（D25 新增，非搬运） | — | 207 | 音效小页：静音开关 / 两条推子 / 试听 / 入口文案同步（盖在开始页之上，默认隐藏） |
+| 23 | `scripts/ui/Sfx.gd`（D25 新增，非搬运） | — | 450 | 音频层：三条总线（SFX / UI / Music）+ 主总线 Limiter / 9 个播放器 / 音量与静音（`user://settings.cfg`）/ 事件音效入口。**D25.1 起状态自持**（`_muted` / `_sfx_pct` / `_music_pct` / 回合音令牌），root 不再声明这 6 个字段 |
+| 24 | `scripts/pages/AudioPage.gd`（D25 新增，非搬运） | — | 207 | 音效小页：静音开关 / 两条推子 / 试听 / 入口文案同步（盖在开始页之上，默认隐藏）。**D25.1 起小页节点自持**（`_page` + `page()`），root 不再有 `_audio_page` |
 
 
 ### 2.1 代码模板

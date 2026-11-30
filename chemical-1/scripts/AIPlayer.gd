@@ -49,13 +49,22 @@ static func plan(game_manager, seat: int = -1) -> Dictionary:
 	return _plan_regular(game_manager, p, gm_idx)
 
 
-# 单机入口：plan() + 落子。签名与改造前完全一致（GameUI / 测试直接调它）。
-static func auto_play(game_manager, ui_refresh: Callable) -> void:
+# 单机入口：plan() + 落子。签名与改造前一致（GameUI / 测试直接调它）。
+# D25.1：返回值从 void 改成「这一手的收据」—— 单机 AI 出牌整条链原来没有结果音，
+# 因为声音只写在人类出牌的 GameFlow._handle_result 里。现在调用方（GameFlow._ai_auto_play）
+# 凭 {"type", "pattern", "code"} 决定补不补落桌音 / 族炸音；老调用点忽略返回值，行为不变。
+static func auto_play(game_manager, ui_refresh: Callable) -> Dictionary:
 	var p: Dictionary = plan(game_manager)
+	var code: int = 0
 	if not p.is_empty():
-		_execute_local(game_manager, p)
+		code = _execute_local(game_manager, p)
 	if ui_refresh.is_valid():
 		ui_refresh.call()
+	return {
+		"type": String(p.get("type", "")),   # "play" / "pass" / "sequence_*" / ""（没动）
+		"pattern": int(p.get("pattern", -1)),
+		"code": code,                        # 落子返回码，0 = 真的打上桌
+	}
 
 
 # 单机落子：逐字复刻改造前的写路径（play_cards / player_pass），

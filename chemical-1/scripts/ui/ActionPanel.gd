@@ -378,13 +378,13 @@ func _on_choose_compound() -> void:
 		var s = card.symbol
 		if s not in symbols: symbols.append(s)
 	if symbols.size() < 2:
-		_ui._show_info("化合物至少需要两种不同元素！")
+		_ui._refuse("化合物至少需要两种不同元素！")
 		_ui._on_back()
 		return
 	# 卤族互化：默认禁止（硬规则）；开始页勾选「允许卤族互化」后放行。
 	# 引擎侧 play_cards() 同样会拦（返回 -7），这里只是提前给出更友好的提示。
 	if not _ui.game_manager.get_halogen_exchange_allowed() and _ui._is_halogen_only(symbols):
-		_ui._show_info("卤族元素(F/Cl/Br/I)之间不可互相化合！请加入金属或其他非金属元素，或在开始页勾选『允许卤族互化』。")
+		_ui._refuse("卤族元素(F/Cl/Br/I)之间不可互相化合！请加入金属或其他非金属元素，或在开始页勾选『允许卤族互化』。")
 		_ui._on_back()
 		return
 
@@ -398,6 +398,8 @@ func _on_choose_compound() -> void:
 			if result == 0:
 				_ui.log_lines.push_back("🎉 %s 打出有机物，立即获胜！" % cp.player_name)
 			else:
+				# 这里刻意仍是 _show_info：下一行 _dispatch_result(result) 会把负码交给
+				# _handle_result，错误音在那里响一次 —— 改成 _refuse 就是两声（D25.1 实机反馈③）
 				_ui._show_info("有机物打出失败！")
 		_ui._dispatch_result(result)
 		return
@@ -411,7 +413,7 @@ func _on_choose_organic() -> void:
 	var cards: Array = _ui._sel_cards()
 	# 检查是否为有机物
 	if _ui.CardPatternsScript.detect_pattern(cards, true) != _ui.CardPatternsScript.CardPattern.ORGANIC:
-		_ui._show_info("不是有效有机物！有机物包括：甲烷CH4、乙烷C2H6、丙烷C3H8及他们的单一卤代物。\n卤代物只能包含一种卤族元素(F/Cl/Br)。")
+		_ui._refuse("不是有效有机物！有机物包括：甲烷CH4、乙烷C2H6、丙烷C3H8及他们的单一卤代物。\n卤代物只能包含一种卤族元素(F/Cl/Br)。")
 		_ui._on_back()
 		return
 	# 打出有机物，标记 _organic 跳过族炸检测
@@ -425,7 +427,7 @@ func _on_choose_organic() -> void:
 		_ui.log_lines.push_back("🎉 %s 打出有机物，立即获胜！" % cp.player_name)
 		_ui._handle_result(result)
 	else:
-		_ui._show_info("有机物打出失败！")
+		_ui._refuse("有机物打出失败！")
 		_ui._on_back()
 
 func _on_select_valence(symbol: String, valence: int) -> void:
@@ -448,7 +450,7 @@ func _on_confirm_compound() -> void:
 		if sel.valence > 0: has_pos = true
 		elif sel.valence < 0: has_neg = true
 	if not has_pos or not has_neg:
-		_ui._show_info("需要正价和负价元素！")
+		_ui._refuse("需要正价和负价元素！")
 		return
 
 	var available: Dictionary = {}
@@ -468,13 +470,13 @@ func _on_confirm_compound() -> void:
 		var a = valence_list[0]
 		var b = valence_list[1]
 		if a.sign * b.sign > 0:
-			_ui._show_info("需要一正一负两种价态！")
+			_ui._refuse("需要一正一负两种价态！")
 			return
 		var g = _ui._gcd(a.v, b.v)
 		var na = b.v / g
 		var nb = a.v / g
 		if a.avail < na or b.avail < nb:
-			_ui._show_info("手牌不足！需 %s×%d + %s×%d" % [a.symbol, na, b.symbol, nb])
+			_ui._refuse("手牌不足！需 %s×%d + %s×%d" % [a.symbol, na, b.symbol, nb])
 			return
 		var ccards: Array = []
 		for card in sel_cards:
@@ -489,7 +491,7 @@ func _on_confirm_compound() -> void:
 					if cc.symbol == b.symbol: already += 1
 				if already < nb: ccards.append(card)
 		if ccards.size() != na + nb:
-			_ui._show_info("收集卡牌出错！")
+			_ui._refuse("收集卡牌出错！")
 			return
 		var result = _ui._router().play(ccards, custom_valences, _ui.CardPatternsScript.CardPattern.COMPOUND)
 		_ui._dispatch_result(result)
@@ -521,7 +523,7 @@ func _on_confirm_compound() -> void:
 	var parts: Array = []
 	for e in valence_list:
 		parts.append("%s%+d×%d" % [e.symbol, e.sign * e.v, e.avail])
-	_ui._show_info("化合价配不平：%s → Σ = %+d（需 0）。\n正负价按张数相乘相加必须为 0，例如 H(−1)×2+C(+4)+N(−3)=0。" \
+	_ui._refuse("化合价配不平：%s → Σ = %+d（需 0）。\n正负价按张数相乘相加必须为 0，例如 H(−1)×2+C(+4)+N(−3)=0。" \
 		% [" + ".join(parts), total_charge])
 
 func _on_reset_valence() -> void:

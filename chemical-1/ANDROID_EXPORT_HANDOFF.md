@@ -16,9 +16,16 @@ D:\Export_Godot_Pack\android_export\
 ├── release\  chemical-pre1002-release.apk    26,799,822 B   发布签名（分发 / 上架）
 └── _obsolete\chemical-pre1002-unsigned-20261102-1929.apk     签名失败留下的未签名半成品（装不上）
 ```
-> **最新（D25，2026-11-29）**：`release\chemical-pre1007.0-release.apk`（27,027,938 B，v2+v3 签名通过）。
-> 本包含音效层：8 个 PCM 音效已打进包内（`assets/.godot/imported/sfx_*.sample` 共 8 个），
-> 实现见 `AUDIO_SFX.md`。debug 包本轮未重出（音频不涉及平台差异）。
+> **最新（D25.1，2026-11-30）**：`release\chemical-pre1007.1-release.apk`（27,027,938 B，v2+v3 签名通过，
+> SHA256 `7000fce056a2be4a079dfe591888e4fb3218087f76f8ad831eb79c6f39d88946`）。
+> 本包修实机反馈的 5 个音频缺陷：① 单机 AI 出牌整条链无声（结果音只在人类出牌的 `_handle_result` 里）
+> ② 游戏页按 M 静音后开始页小页不同步 ③ 错误音触发面太窄（15 处 UI 层拒绝原来只有 toast）
+> ④ 点一张牌偶尔响两声（悬停 60ms 轮询 + 松手 click）⑤ `GameUI` 里 7 个音频字段只有模块在用。
+> 判据与触发矩阵见 `AUDIO_SFX.md` §4.3 / §5；音频状态已收进 `Sfx`（`_muted` / `_sfx_pct` / `_music_pct` /
+> 回合音令牌）与 `AudioPage`（`_page`），root 只剩 `ui_sfx` / `ui_audio` 两个句柄。
+> **上一包（D25，2026-11-29）**：`release\chemical-pre1007.0-release.apk`（27,027,938 B，v2+v3 签名通过）
+> 首次上音频层：8 个 PCM 音效已打进包内（`assets/.godot/imported/sfx_*.sample` 共 8 个），
+> 实现见 `AUDIO_SFX.md`。debug 包两轮都没重出（音频不涉及平台差异）。
 
 
 

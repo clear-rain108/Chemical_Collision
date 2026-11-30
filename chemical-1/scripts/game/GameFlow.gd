@@ -183,7 +183,7 @@ func _on_auto_play() -> void:
 		return
 	var cards = _ui._sel_cards()
 	if cards.is_empty():
-		_ui._show_info("请先选择要打出的牌")
+		_ui._refuse("请先选择要打出的牌")
 		return
 	_ui._clear_hint()
 	var result: int = _ui._router().auto_play(cards)
@@ -198,7 +198,7 @@ func _on_step_next() -> void:
 func _on_element() -> void:
 	var cards = _ui._sel_cards()
 	if _ui.CardPatternsScript.detect_pattern(cards) != _ui.CardPatternsScript.CardPattern.ELEMENT:
-		_ui._show_info("不是有效单质！")
+		_ui._refuse("不是有效单质！")
 		_on_back()
 		return
 	var result = _ui._router().play(cards, {}, _ui.CardPatternsScript.CardPattern.ELEMENT)
@@ -208,7 +208,7 @@ func _on_sequence() -> void:
 	var cards = _ui._sel_cards()
 	# 玩家选择"作为顺序"：顺序优先于族炸检测（如 Fe+Co+Ni 既是族炸又是顺序）
 	if _ui.CardPatternsScript.detect_pattern(cards, false, true) != _ui.CardPatternsScript.CardPattern.SEQUENCE:
-		_ui._show_info("不是有效顺序！需≥3张连续原子序数的牌。")
+		_ui._refuse("不是有效顺序！需≥3张连续原子序数的牌。")
 		_on_back()
 		return
 	var result = _ui._router().play(cards, {}, _ui.CardPatternsScript.CardPattern.SEQUENCE)
@@ -217,7 +217,7 @@ func _on_sequence() -> void:
 func _on_clan_bomb() -> void:
 	var cards = _ui._sel_cards()
 	if _ui.CardPatternsScript.detect_pattern(cards) != _ui.CardPatternsScript.CardPattern.CLAN_BOMB:
-		_ui._show_info("不是有效族炸！")
+		_ui._refuse("不是有效族炸！")
 		_on_back()
 		return
 	var result = _ui._router().play(cards, {}, _ui.CardPatternsScript.CardPattern.CLAN_BOMB)
@@ -242,7 +242,7 @@ func _play_selected_compound(cv: Dictionary) -> void:
 		return
 	var ccards = _ui._sel_cards()
 	if ccards.size() < 2:
-		_ui._show_info("请先选择要打出的化合物卡牌！")
+		_ui._refuse("请先选择要打出的化合物卡牌！")
 		return
 	var result = _ui._router().play(ccards, cv.duplicate(true), _ui.CardPatternsScript.CardPattern.COMPOUND)
 	_ui._dispatch_result(result)
@@ -289,13 +289,13 @@ func _on_discard_mode() -> void:
 	if _ui.step_mode != 3:
 		_ui.step_mode = 3
 		_ui.selected_indices.clear()
-		_ui._show_info("手牌已达上限 (%d张)，请选择1张牌弃置。" % hand_limit)
+		_ui._refuse("手牌已达上限 (%d张)，请选择1张牌弃置。" % hand_limit)
 		_ui._update_action_panel()
 		_ui._update_hand_buttons()
 		return
 	var picked: Array = _ui._sel_cards()
 	if picked.size() != 1:
-		_ui._show_info("请选择恰好1张牌弃置！")
+		_ui._refuse("请选择恰好1张牌弃置！")
 		return
 	var card = picked[0]
 	# 弃牌抬起（A3）：同样抢在数据层改动 / 重建之前（hand_buttons 此时还是旧的一批）
@@ -331,13 +331,10 @@ func _handle_result(result: int) -> void:
 		_step_reset()
 		_ui._refresh_ui()
 		_ui._replay_play_fly_in(fly_snaps)
-		# 结果音（D25）：落桌声已经在 _capture_play_fly_in 里跟幽灵牌一起响过，
-		# 这里只补「这一手是什么」——族炸 / 化合物。单质 / 顺序 / 有机物不额外加音。
-		var pat: int = _ui.game_manager.get_table_pattern() if _ui.game_manager != null else -1
-		if pat == _ui.CardPatternsScript.CardPattern.CLAN_BOMB:
-			_ui.ui_sfx.play_blast()
-		elif pat == _ui.CardPatternsScript.CardPattern.COMPOUND:
-			_ui.ui_sfx.play_compound()
+		# 结果音（D25 / D25.1）：落桌声已经在 _capture_play_fly_in 里跟幽灵牌一起响过，
+		# 这里只补「这一手是什么」——族炸 / 化合物（判定收在 GameUI._play_pattern_sound，
+		# 联机事件与单机 AI 走的是同一个函数，三处口径不会再分叉）。
+		_ui._play_pattern_sound()
 		return
 	elif result == 1:  # 打出顺序，需要选择指定牌型
 		_step_reset()
@@ -481,7 +478,13 @@ func _ai_auto_play() -> void:
 	# 定时器已消费：先还锁，auto_play() 内部那次 _refresh_ui 才会给下一家重新排程。
 	# ai_armed_turn / ai_armed_actor 不动 —— 万一这一手没推进回合，也不要原地空转重排。
 	_ui.ai_triggered = false
-	_ui.AIPlayerScript.auto_play(_ui.game_manager, _ui._refresh_ui)
+	var res: Dictionary = _ui.AIPlayerScript.auto_play(_ui.game_manager, _ui._refresh_ui)
+	# 结果音（D25.1）：单机 AI 出牌原来整条链一声不响 —— 结果音只写在 _handle_result，
+	# 而那条路只有人类出牌才走（AI 是 _execute_local 直接落子，连飞牌都没有）。
+	# 现在按「AI 真的把牌打上桌（code == 0）」补一次落桌 + 牌型音；
+	# 顺序牌（code == 1）与人类出顺序牌同口径：不额外加音。
+	if String(res.get("type", "")) == "play" and int(res.get("code", -1)) == 0:
+		_ui._play_table_sound()
 
 
 # ============================================================

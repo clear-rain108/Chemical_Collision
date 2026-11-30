@@ -176,13 +176,16 @@ func set_touch_ui(on: bool) -> void:
 
 # 把当前档位刷到所有已构建的页面 + 游戏页（可逆：关掉时逐颗还原，不重建页面）
 func _apply_touch_profile_everywhere() -> void:
-	for p in [_ui.start_page, _ui.end_page, _ui.get_node_or_null("TutorialPage"), _ui.help_page, _ui._supp_rules_page, _ui._mode_page, _ui._audio_page]:
-		if p == null:
+	var p = null
+	if _ui.ui_audio != null:
+		p = _ui.ui_audio.page()
+	for pg in [_ui.start_page, _ui.end_page, _ui.get_node_or_null("TutorialPage"), _ui.help_page, _ui._supp_rules_page, _ui._mode_page, p]:
+		if pg == null:
 			continue
 		if _ui._touch_ui:
-			_apply_touch_sizing(p)
+			_apply_touch_sizing(pg)
 		else:
-			_revert_touch_sizing(p)
+			_revert_touch_sizing(pg)
 	if _ui.game_page == null:
 		return
 	# 游戏页：工具行 / 按序按钮吃 _touch_btn_*() 几何，手牌与操作面板吃 _touch_fs()，

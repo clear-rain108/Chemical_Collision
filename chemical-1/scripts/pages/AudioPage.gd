@@ -8,12 +8,15 @@
 # 为什么不动游戏页：状态栏 60px、工具行三按钮的几何被 5 套测试锁死，
 # 音频的常驻入口只做「M 键 + 开始页小页」两种。
 #
-# 约定同 SuppRulesPage / ModePage：状态存在 GameUI（_sfx_muted / _sfx_volume /
-# _music_volume），本模块只经 _ui 读写；真正的总线操作全在 scripts/ui/Sfx.gd。
+# 约定同 SuppRulesPage / ModePage：状态存在本模块（D25.1 起：静音 / 两条推子都在
+# scripts/ui/Sfx.gd，本页只经 ui_sfx 的取值接口读），真正的总线操作也全在 Sfx.gd。
+# 为什么小页节点 _page 也搬进来：root 只 connect 一下「音效 ▸」按钮，从不读它，
+# 留在 GameUI 就是一条「声明了没处用」的变量（实机 review 反馈⑤）。
 # ============================================================
 extends RefCounted
 
 var _ui = null
+var _page: Control = null       # 开始页里的「音效 ▸」小页（_build_audio_page 建一次）
 # 回写控件时的重入闸：给 toggle 赋 button_pressed、给 SpinBox 赋 value 都会
 # 触发 toggled / value_changed，不挡住就会「sync → 回调 → sync」递归。
 var _syncing: bool = false
@@ -23,6 +26,11 @@ func _init(ui) -> void:
 	_ui = ui
 
 
+# 小页节点（TouchMetrics 要遍历所有页面统一缩放，测试要直接查控件）
+func page() -> Control:
+	return _page if is_instance_valid(_page) else null
+
+
 func _build_audio_page() -> void:
 	var page := Control.new()
 	page.name = "AudioPage"
@@ -30,7 +38,7 @@ func _build_audio_page() -> void:
 	page.mouse_filter = Control.MOUSE_FILTER_STOP
 	_ui.start_page.add_child(page)
 	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_ui._audio_page = page
+	_page = page
 	_ui._page_bg_into(page, "AudioBg", "AudioBand")
 
 	var back = _ui._page_ghost_btn("‹ 返回", _close_audio_page, Vector2(140, 34), "AudioBackBtn", 15)
@@ -118,42 +126,43 @@ func _build_audio_page() -> void:
 
 	_sync_audio_page()
 
-# 唯一同步点：root 的值 → 页面控件 / 入口文案 / 提示行。
+# 唯一同步点：Sfx 里的值 → 页面控件 / 入口文案 / 提示行。
 # 任何一处改音量或静音后都只调这一个函数，避免「开关开了但页面还写着关」。
 func _sync_audio_page() -> void:
-	if _ui._audio_page == null or not is_instance_valid(_ui._audio_page):
+	if page() == null:
 		return
 	_syncing = true
-	var muted: bool = _ui._sfx_muted
+	var muted: bool = _ui.ui_sfx.is_muted()
 
-	var tg = _ui._audio_page.get_node_or_null("AudioCard/AudioMuteToggle")
+	var tg = _page.get_node_or_null("AudioCard/AudioMuteToggle")
 	if tg:
 		tg.button_pressed = muted
 		tg.text = "音效 · 关" if muted else "音效 · 开"
 
-	var hint = _ui._audio_page.get_node_or_null("AudioCard/AudioMuteHint")
+	var hint = _page.get_node_or_null("AudioCard/AudioMuteHint")
 	if hint:
 		hint.text = "已静音：所有音效都不播放（再按一次开关或 M 键恢复）" if muted \
 			else "关闭后所有音效静音；音量与开关都会自动保存"
 		hint.add_theme_color_override("font_color",
 			_ui.START_C_ACCENT if muted else _ui.START_C_MUTED)
 
-	var sfx_spin = _ui._audio_page.get_node_or_null("AudioCard/SfxVolumeSpin")
+	var sfx_spin = _page.get_node_or_null("AudioCard/SfxVolumeSpin")
 	if sfx_spin:
-		sfx_spin.value = round(_ui._sfx_volume * 100.0)
-	var music_spin = _ui._audio_page.get_node_or_null("AudioCard/MusicVolumeSpin")
+		sfx_spin.value = round(_ui.ui_sfx.sfx_volume() * 100.0)
+	var music_spin = _page.get_node_or_null("AudioCard/MusicVolumeSpin")
 	if music_spin:
-		music_spin.value = round(_ui._music_volume * 100.0)
+		music_spin.value = round(_ui.ui_sfx.music_volume() * 100.0)
 
 	# 开始页入口文案跟着静音走：玩家在开始页就能看出「现在是静音的」
 	var entry = _ui._start_child("AudioEntryBtn")
 	if entry:
 		entry.text = "音效 · 静音 ▸" if muted else "音效 ▸"
 
-	var tip = _ui._audio_page.get_node_or_null("AudioTip")
+	var tip = _page.get_node_or_null("AudioTip")
 	if tip:
 		tip.text = "音效总线 %d%%　｜　音乐总线 %d%%　｜　存档 user://settings.cfg" % [
-			int(round(_ui._sfx_volume * 100.0)), int(round(_ui._music_volume * 100.0))]
+			int(round(_ui.ui_sfx.sfx_volume() * 100.0)),
+			int(round(_ui.ui_sfx.music_volume() * 100.0))]
 	_syncing = false
 
 
@@ -184,7 +193,7 @@ func _on_music_volume_changed(v: float) -> void:
 
 
 func _on_audio_test_pressed() -> void:
-	if _ui._sfx_muted:
+	if _ui.ui_sfx.is_muted():
 		_ui._start_flash_rule_hint("音效已静音：先打开上方的「音效」开关再试听")
 		return
 	_ui.ui_sfx.play_click()
@@ -193,16 +202,16 @@ func _on_audio_test_pressed() -> void:
 
 # -------- 进出 --------
 func _open_audio_page() -> void:
-	if _ui._audio_page == null or not is_instance_valid(_ui._audio_page):
+	if page() == null:
 		return
-	_sync_audio_page()     # 以 root 为准重放一次（M 键可能在页面外改过静音）
-	_ui._audio_page.visible = true
+	_sync_audio_page()     # 以 Sfx 的当前值为准重放一次（M 键可能在页面外改过静音）
+	_page.visible = true
 
 
 func _close_audio_page() -> void:
-	if _ui._audio_page == null or not is_instance_valid(_ui._audio_page):
+	if page() == null:
 		return
-	if not _ui._audio_page.visible:
+	if not _page.visible:
 		return                     # 本来就没开：别写盘（开机 _show_start_page 会调到这里）
-	_ui._audio_page.visible = false
+	_page.visible = false
 	_ui.ui_sfx.save_settings()     # 推子在这里统一落盘

@@ -66,7 +66,11 @@ const DEFAULT_SFX_VOLUME := 0.8
 const DEFAULT_MUSIC_VOLUME := 0.7
 
 # ------------------------------------------------------------
-# 二、运行时数据（状态本身在 root，这里只放「装配结果」与诊断计数）
+# 二、运行时数据（装配结果 / 诊断计数 / 音频状态）
+#   D25.1：静音 + 两条推子 + 回合音令牌原本声明在 GameUI，但 root 自己一个都不读写
+#   （只有本文件经 _ui 取句柄），实机 review 就把它们当成了「未使用的变量」。
+#   现在状态与唯一的写入口同在一处：root 只留 ui_sfx 句柄，AudioPage 走 is_muted()/
+#   sfx_volume()/music_volume() 取值。
 # ------------------------------------------------------------
 var _streams: Dictionary = {}
 var _players: Dictionary = {}
@@ -75,6 +79,17 @@ var _built: bool = false
 var _blast_flip: bool = false
 var _throttle: Dictionary = {}     # 限流键 → 上次播放的 Time.get_ticks_msec()
 var _stats: Dictionary = {"plays": 0, "throttled": 0, "muted": 0, "denied": 0}
+var _history: Array = []           # 最近播放过的 id（测试断言用，环形，最多 HISTORY_CAP 条）
+
+# 音频状态：唯一写入口是 set_muted() / set_*_volume() / note_turn()
+var _muted: bool = false
+var _sfx_pct: float = DEFAULT_SFX_VOLUME      # 0~1 线性推子（不是 dB）
+var _music_pct: float = DEFAULT_MUSIC_VOLUME
+var _turn_gm = null                           # 回合音令牌：GameManager 实例
+var _turn_seat: int = -1
+var _turn_count: int = -1
+
+const HISTORY_CAP := 32            # 只留最近 32 条：诊断够用，又不至于把内存撑起来
 
 func _init(ui) -> void:
 	_ui = ui
@@ -105,9 +120,9 @@ func setup() -> void:
 	_ensure_bus(BUS_MUSIC)
 	_build_players()
 	var st: Dictionary = load_settings()
-	_ui._sfx_muted = bool(st["muted"])
-	_ui._sfx_volume = float(st["sfx_volume"])
-	_ui._music_volume = float(st["music_volume"])
+	_muted = bool(st["muted"])
+	_sfx_pct = float(st["sfx_volume"])
+	_music_pct = float(st["music_volume"])
 	_apply_volumes()
 	_apply_mute()
 
@@ -169,7 +184,7 @@ func play(id: String, opts: Dictionary = {}) -> bool:
 		_stats["denied"] = int(_stats["denied"]) + 1
 		return false
 	# 静音短路：总线已静音，这里连 play() 都不发（省解码 + 统计口径统一）
-	if _ui == null or _ui._sfx_muted:
+	if _muted:
 		_stats["muted"] = int(_stats["muted"]) + 1
 		return false
 	var key: String = String(opts.get("throttle", ""))
@@ -191,6 +206,9 @@ func play(id: String, opts: Dictionary = {}) -> bool:
 	p.volume_db = float(opts.get("gain_db", 0.0))
 	p.play()
 	_stats["plays"] = int(_stats["plays"]) + 1
+	_history.append(id)
+	if _history.size() > HISTORY_CAP:
+		_history.pop_front()
 	return true
 
 
@@ -228,7 +246,7 @@ func play_draw(pitch: float = 1.0) -> bool:
 # 族炸 0.8s 太长：连击时让「上一条道」60ms 淡出，新炸走另一条道，
 # 听起来是「叠着炸开」而不是「前一声被掐断」。
 func play_blast() -> bool:
-	if _ui == null or _ui._sfx_muted:
+	if _muted:
 		return play("blast")           # 只记账（口径与其它音效一致）
 	_blast_flip = not _blast_flip
 	var id: String = BLAST_ALT if _blast_flip else "blast"
@@ -272,83 +290,74 @@ func note_turn(gm) -> void:
 		return
 	var seat: int = int(gm.current_player_index)
 	var turn: int = int(gm.turn_count)
-	if _ui._sfx_turn_gm != gm:
-		_ui._sfx_turn_gm = gm
-		_ui._sfx_turn_seat = seat
-		_ui._sfx_turn_count = turn
+	if _turn_gm != gm:
+		_turn_gm = gm
+		_turn_seat = seat
+		_turn_count = turn
 		return
-	if seat == _ui._sfx_turn_seat and turn == _ui._sfx_turn_count:
+	if seat == _turn_seat and turn == _turn_count:
 		return
-	_ui._sfx_turn_seat = seat
-	_ui._sfx_turn_count = turn
+	_turn_seat = seat
+	_turn_count = turn
 	if gm.is_game_over():
 		return
 	play_turn()
 
 
 # ------------------------------------------------------------
-# 六、音量 / 静音（状态在 root：GameUI._sfx_muted / _sfx_volume / _music_volume）
+# 六、音量 / 静音（状态就在本文件：_muted / _sfx_pct / _music_pct，D25.1）
 # ------------------------------------------------------------
 func set_muted(on: bool, persist: bool = true) -> void:
-	if _ui == null:
-		return
-	_ui._sfx_muted = on
+	_muted = on
 	_apply_mute()
 	if persist:
 		save_settings()
 
 
 func toggle_mute() -> bool:
-	if _ui == null:
-		return false
-	set_muted(not _ui._sfx_muted)
-	return _ui._sfx_muted
+	set_muted(not _muted)
+	return _muted
 
 
 func is_muted() -> bool:
-	return _ui != null and _ui._sfx_muted
+	return _muted
 
 
 func set_sfx_volume(pct: float, persist: bool = true) -> void:
-	if _ui == null:
-		return
-	_ui._sfx_volume = clampf(pct, 0.0, 1.0)
+	_sfx_pct = clampf(pct, 0.0, 1.0)
 	_apply_volumes()
 	if persist:
 		save_settings()
 
 
 func set_music_volume(pct: float, persist: bool = true) -> void:
-	if _ui == null:
-		return
-	_ui._music_volume = clampf(pct, 0.0, 1.0)
+	_music_pct = clampf(pct, 0.0, 1.0)
 	_apply_volumes()
 	if persist:
 		save_settings()
 
 
 func sfx_volume() -> float:
-	return _ui._sfx_volume if _ui != null else DEFAULT_SFX_VOLUME
+	return _sfx_pct
 
 
 func music_volume() -> float:
-	return _ui._music_volume if _ui != null else DEFAULT_MUSIC_VOLUME
+	return _music_pct
 
 
 func _apply_volumes() -> void:
-	var db: float = linear_to_db(maxf(_ui._sfx_volume, 0.0001))
+	var db: float = linear_to_db(maxf(_sfx_pct, 0.0001))
 	AudioServer.set_bus_volume_db(_ensure_bus(BUS_SFX), db)
 	AudioServer.set_bus_volume_db(_ensure_bus(BUS_UI), db + UI_BUS_GAIN_DB)
 	AudioServer.set_bus_volume_db(_ensure_bus(BUS_MUSIC),
-		linear_to_db(maxf(_ui._music_volume, 0.0001)) + MUSIC_BASE_DB)
+		linear_to_db(maxf(_music_pct, 0.0001)) + MUSIC_BASE_DB)
 
 
 # 静音 = 三条总线一起静音。玩家按「静音」不会去分辨「这条是 UI 还是 SFX」，
 # 留一条还能响只会让人觉得开关坏了。
 func _apply_mute() -> void:
-	var on: bool = _ui._sfx_muted
 	for bus_name in [BUS_SFX, BUS_UI, BUS_MUSIC]:
-		AudioServer.set_bus_mute(_ensure_bus(bus_name), on)
+		AudioServer.set_bus_mute(_ensure_bus(bus_name), _muted)
 
 
 # ------------------------------------------------------------
@@ -357,12 +366,10 @@ func _apply_mute() -> void:
 # 只存音频三项。触控开关 / 补充规则 / 对局模式仍然是「活到退出为止」——
 # 那些是开局参数，跟着 user:// 走反而会出现「上次开了元素限制，这次以为没开」。
 func save_settings() -> bool:
-	if _ui == null:
-		return false
 	var cfg := ConfigFile.new()
-	cfg.set_value("audio", "muted", _ui._sfx_muted)
-	cfg.set_value("audio", "sfx_volume", _ui._sfx_volume)
-	cfg.set_value("audio", "music_volume", _ui._music_volume)
+	cfg.set_value("audio", "muted", _muted)
+	cfg.set_value("audio", "sfx_volume", _sfx_pct)
+	cfg.set_value("audio", "music_volume", _music_pct)
 	return cfg.save(SETTINGS_PATH) == OK
 
 
@@ -418,9 +425,16 @@ func stats() -> Dictionary:
 	return _stats.duplicate()
 
 
+# 最近真的响过的 id（最旧 → 最新）：断言「AI 出牌补了落桌音」这类跨模块路径时，
+# 比数 plays 更直接 —— plays 只告诉你响了几下，history 告诉你响的是哪几个。
+func history() -> Array:
+	return _history.duplicate()
+
+
 func reset_stats() -> void:
 	for k in _stats.keys():
 		_stats[k] = 0
+	_history.clear()
 
 
 # 测试里要连打两个悬停、验证「限流开了」与「限流没挡」，先清掉时间戳

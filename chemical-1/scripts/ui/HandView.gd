@@ -771,6 +771,19 @@ func _hover_hit_index_padded(mp: Vector2, pad: float) -> int:
 	return hit
 
 
+# 悬停音守卫（D25.1）：一次点牌只该响一声。
+# 为什么需要它：悬停是 60ms 轮询状态机（_update_hover_at），松手时的 Button.pressed
+# 走 _apply_card_selection → play_click。按住超过 60ms 就先把牌抬起并响 hover，
+# 松手再响 click —— 实机听感就是「点一张牌响两下」（时快时慢，取决于按多久）。
+#   · 触屏档：悬停音整体关掉。悬停只存在于按住期间（见 _update_hand_hover），
+#     而按住本身就是要选这张牌，click 那一声已经足够。
+#   · 桌面档：按住左键期间的悬停切换不响，松手那一下统一由 click 负责。
+func _hover_sound_allowed() -> bool:
+	if _ui._touch_ui:
+		return false
+	return not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+
+
 # 真正执行切换：先落下旧牌再抬起新牌，信息栏顺序才不会串
 func _set_hover_index(idx: int) -> void:
 	if idx == _ui._hover_idx: return
@@ -778,7 +791,8 @@ func _set_hover_index(idx: int) -> void:
 	# _apply_hover()：后者在每次整排重建后都会被重放一遍（出牌 / 抽牌各一次），
 	# 放那儿会变成「每次刷新都响」；这里只在真的换了牌时响。
 	# 限流 + 抖动在 Sfx.play_hover() 内部：扫过 8 张牌不会连响 8 次。
-	if idx >= 0:
+	# D25.1：再加一道「点牌时别响」的守卫，见 _hover_sound_allowed()。
+	if idx >= 0 and _hover_sound_allowed():
 		_ui.ui_sfx.play_hover()
 	if _ui._hover_idx >= 0 and _ui._hover_idx < _ui.hand_buttons.size():
 		var old = _ui.hand_buttons[_ui._hover_idx]
@@ -870,7 +884,9 @@ func _on_hand_card_hover(btn: Button, hovered: bool) -> void:
 	if hovered:
 		if _ui._hover_idx != idx:
 			# 与 _set_hover_index 同一条音（这里走的是外部直接调用 / 测试注入的路径）
-			_ui.ui_sfx.play_hover()
+			# D25.1：同一条守卫 —— 点牌那一按不该额外响一声悬停
+			if _hover_sound_allowed():
+				_ui.ui_sfx.play_hover()
 			if _ui._hover_idx >= 0 and _ui._hover_idx < _ui.hand_buttons.size():
 				var old = _ui.hand_buttons[_ui._hover_idx]
 				if is_instance_valid(old): _ui._apply_hover(old, false)

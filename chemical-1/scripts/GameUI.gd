@@ -730,19 +730,17 @@ var _mode_page: Control = null
 var _game_mode: int = GameModesScript.Id.STANDARD
 
 # ------------------------------------------------------------
-# 音频（D25，scripts/ui/Sfx.gd）：状态留在 root，模块只经 _ui 读写。
+# 音频（D25/D25.1，scripts/ui/Sfx.gd + scripts/pages/AudioPage.gd）
+#   D25.1：静音 / 两条推子 / 回合音令牌 / 小页节点全部收进模块自己身上
+#   （Sfx 的 _muted / _sfx_pct / _music_pct / _turn_*，AudioPage 的 _page）。
+#   为什么搬：这些东西 root 一个都不读写，只有模块经 _ui 取句柄时才发现——
+#   留在 GameUI 里就是「声明了但本类从没碰过」的噪音（实机 review 反馈）。
+#   现在 root 只剩 ui_sfx / ui_audio 两个句柄，状态与操作同源。
 #   · 音量是 0~1 的线性推子，落盘时存原值（user://settings.cfg）；
 #   · 回合音令牌 = (GM 实例, 行动者, turn_count)，见 Sfx.note_turn()：
 #     为什么不用 turn_count 单键 —— _finish_clan_bomb_chain() 漏加 +1 时
 #     单键会漏响（D23 那个坑），双键至少还能靠行动者变化响一次。
 # ------------------------------------------------------------
-var _audio_page: Control = null          # 开始页「音效 ▸」小页
-var _sfx_muted: bool = false
-var _sfx_volume: float = SfxScript.DEFAULT_SFX_VOLUME
-var _music_volume: float = SfxScript.DEFAULT_MUSIC_VOLUME
-var _sfx_turn_gm = null                  # 回合音令牌：GameManager 实例
-var _sfx_turn_seat: int = -1
-var _sfx_turn_count: int = -1
 var _page_fade_done: bool = false        # 首个页面淡入不出声（开机那一下别响）
 
 # ------------------------------------------------------------
@@ -895,26 +893,64 @@ func set_game_mode(mode: int) -> void:
 # -------- 音频（D25，scripts/ui/Sfx.gd） --------
 # 为什么还留这几个转发：开始页小页 / M 键 / 测试都按 root 方法名调，
 # 与其它模块转发同一套约定（模块本身只被 ui 层直接使用）。
+# D25.1：三条转发改完都回刷开始页小页 —— 否则 M 键 / 外部调用改完状态，
+# 小页里的开关与提示行还写着旧值（实机反馈②）。
 func set_sfx_muted(on: bool) -> void:
 	ui_sfx.set_muted(on)
+	_sync_audio_page()
 
 
 func set_sfx_volume(pct: float) -> void:
 	ui_sfx.set_sfx_volume(pct)
+	_sync_audio_page()
 
 
 func set_music_volume(pct: float) -> void:
 	ui_sfx.set_music_volume(pct)
+	_sync_audio_page()
 
 
 # M 键快捷静音：游戏页用 toast、开始页用设置卡下方那行提示 —— 两边都不动布局
+# D25.1：改完必须 _sync_audio_page()，否则小页的勾选 / 提示行 / 入口文案停在旧状态
 func _toggle_mute_with_hint() -> void:
 	var on: bool = ui_sfx.toggle_mute()
+	_sync_audio_page()
 	var txt: String = "音效已关闭（M 键恢复）" if on else "音效已开启"
 	if game_page != null and game_page.visible:
 		_show_info(txt)
 	else:
 		_start_flash_rule_hint(txt)
+
+
+# -------- 事件音收口（D25.1）--------
+# 为什么收成两个函数：落桌 / 族炸 / 化合物原来在三个地方各判一次
+# （GameFlow._handle_result、OnlineUI._note_net_event、单机 AI 一处都没有），
+# 结果 AI 出牌整条链无声、联机与单机的判定口径也开始分叉。
+# 现在只有「读桌面牌型 → 放对应音」这一份实现，三个入口都调它。
+#   _play_pattern_sound()：只补「这一手是什么」（族炸 / 化合物）
+#   _play_table_sound()  ：落桌 + 上面这一层（联机 / 单机 AI 用；玩家出牌的落桌声由飞牌负责）
+func _play_pattern_sound() -> void:
+	if game_manager == null:
+		return
+	var pat: int = game_manager.get_table_pattern()
+	if pat == CardPatternsScript.CardPattern.CLAN_BOMB:
+		ui_sfx.play_blast()
+	elif pat == CardPatternsScript.CardPattern.COMPOUND:
+		ui_sfx.play_compound()
+
+
+func _play_table_sound() -> void:
+	ui_sfx.play_play()
+	_play_pattern_sound()
+
+
+# 被拒 / 被挡的统一出口（D25.1）：错误音 + 提示成对出现。
+# 为什么要有它：引擎拒绝（_handle_result 负码）一直有声，但玩家日常踩的是
+# UI 层先挡下的操作（没选牌 / 牌型不对 / 弃牌张数不对…），那些原来只有 toast，
+# 于是「错误音」在实机上几乎听不到 —— 语义变成「点了没成功就响一声」才一致。
+func _refuse(msg: String) -> void:
+	ui_sfx.play_error()
+	_show_info(msg)
 
 
 # -------- 以下方法已搬进 scripts/pages/PageChrome.gd（Slice 4a 纯搬运，这里只留同名转发） --------

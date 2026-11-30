@@ -1,4 +1,4 @@
-# 音效层（SFX）实现说明 — D25
+# 音效层（SFX）实现说明 — D25 / D25.1
 
 > 对应设计：`audio-sfx/SFX_DESIGN.md`（素材侧规范，本仓库外）
 > 对应代码：`scripts/ui/Sfx.gd`（音频层）、`scripts/pages/AudioPage.gd`（设置页）、`audio/sfx/*.wav`
@@ -56,7 +56,7 @@ D25 之前工程是 **100% 静音**（`project.godot` 没有 `[audio]` 段，全
 
 ```
 GameUI (_init)
- └─ ui_sfx = SfxScript.new(self)        ← 不引入 autoload：状态留 root，模块只经 _ui 读写
+ └─ ui_sfx = SfxScript.new(self)        ← 不引入 autoload：模块只经 _ui 调别的模块
 GameUI (_ready)
  └─ ui_sfx.setup()
       ├─ Master + AudioEffectLimiter(ceiling −1 dB)
@@ -64,6 +64,12 @@ GameUI (_ready)
       ├─ SfxRoot 下 9 个 AudioStreamPlayer
       └─ 读 user://settings.cfg → 三条总线音量 + 静音
 ```
+
+> **D25.1 起状态归模块**：`_muted` / `_sfx_pct` / `_music_pct` / `_turn_gm|_turn_seat|_turn_count`
+> 都在 `Sfx` 自己身上（原本声明在 `GameUI`，但 root 一个都不读写，实机 review 把它们当成了未使用变量）；
+> 小页节点 `_page` 同理搬进 `AudioPage`（对外只暴露 `page()`）。
+> root 现在只剩 `ui_sfx` / `ui_audio` 两个句柄，`AudioPage` 取值走 `ui_sfx.is_muted()` /
+> `sfx_volume()` / `music_volume()`。
 
 **为什么不用 autoload**：工程既有约定是「模块在 `GameUI._init` 里 new、状态留 root」；
 autoload 会在 headless 测试里多一份常驻节点、还要额外清理，收益为零。
@@ -104,14 +110,17 @@ autoload 会在 headless 测试里多一份常驻节点、还要额外清理，�
 |---|---|---|---|
 | 1 | `ui/ActionPanel._on_button_hover_scale(btn, entered)` | 按钮悬停进入 | `play_hover()`（开始页与操作面板共用同一个 root 方法，一处接入覆盖全部按钮） |
 | 2 | `ui/ActionPanel._on_button_press_scale(btn, down)` | 按钮按下 | `play_click()`（挂 `button_down`：按下就有反馈，不等 `pressed` 回调跑完） |
-| 3 | `ui/HandView._set_hover_index(idx)` | 手牌切到某张（`idx >= 0`） | `play_hover()` |
-| 4 | `ui/HandView._on_hand_card_hover(btn, hovered)` | 外部 / 测试注入的悬停入口 | `play_hover()` |
+| 3 | `ui/HandView._set_hover_index(idx)` | 手牌切到某张（`idx >= 0` 且 `_hover_sound_allowed()`） | `play_hover()` |
+| 4 | `ui/HandView._on_hand_card_hover(btn, hovered)` | 外部 / 测试注入的悬停入口（同一条守卫） | `play_hover()` |
 | 5 | `ui/HandView._apply_card_selection(index)` | 选中 / 取消选中 | `play("click", {gain_db:-6, pitch:0.92})` |
 | 6 | `ui/CardMotion._capture_play_fly_in()` | 幽灵牌起飞（`snaps` 非空） | `play_play()` |
 | 7 | `ui/CardMotion._fly_discarded_card()` | 弃牌 | `play_draw(0.9)` |
 | 8 | `ui/CardMotion._animate_new_hand_cards()` | 整批新牌（`order > 0`） | `play_draw()`（**一次**，不是每张一次） |
-| 9 | `game/GameFlow._handle_result(result)` → `result == 0` | 出牌成功 | 桌面牌型 = `CLAN_BOMB` → `play_blast()`；`COMPOUND` → `play_compound()`；其它不加音 |
+| 9 | `game/GameFlow._handle_result(0)` → `GameUI._play_pattern_sound()` | 玩家出牌成功 | 桌面牌型 = `CLAN_BOMB` → `play_blast()`；`COMPOUND` → `play_compound()`；其它不加音 |
+| 9b | `game/GameFlow._ai_auto_play()` → `GameUI._play_table_sound()` | **单机 AI 把牌打上桌**（`auto_play()` 收据 `type=="play" and code==0`） | `play_play()` + 牌型音（D25.1 补） |
+| 9c | `net/OnlineUI._note_net_event(ev)` → `GameUI._play_table_sound()` | 联机权威事件（每台机器各一次） | `play_play()` + 牌型音 |
 | 10 | `game/GameFlow._handle_result(result)` → `result < 0` | 所有负码（−1/−2/−3/−4/−6/−7/−8） | `play_error()` |
+| 10b | `GameUI._refuse(msg)`（UI 层 16 处日常拒绝，见 §4.3） | 没选牌 / 牌型不对 / 弃牌张数不对… | `play_error()` + `_show_info(msg)` |
 | 11 | `net/OnlineUI._dispatch_result(code)` → 负码尾巴 | 主机当场拒绝 | `play_error()` |
 | 12 | `net/OnlineUI._online_on_intent_rejected(seq, code)` | 客人被主机拒绝 | `play_error()` |
 | 13 | `ui/PageRouter._fade_in_page(page)` | 页面切换 | `play("turn", {gain_db:-6, pitch:0.94})`；**首个淡入（开机）不出声** |
@@ -128,6 +137,10 @@ autoload 会在 headless 测试里多一份常驻节点、还要额外清理，�
 - 窗口 `THROTTLE_MS = 60ms`，按 `Time.get_ticks_msec()` 判（不是帧数：headless 帧率不受限）。
 - 每次播放 ±6% 随机音高（`PITCH_JITTER`），避免机械重复。
 - 被挡下的次数记在 `stats["throttled"]`，测试直接读。
+- **D25.1：点牌不许双响**。悬停是 60ms 轮询状态机（`_update_hand_hover`），按住超过 60ms
+  就先把牌抬起并响 `hover`，松手时 `pressed` 再响 `click` —— 实机听感就是「点一张牌响两下」。
+  守卫收在 `HandView._hover_sound_allowed()`：触屏档一律不响悬停音（悬停只存在于按住期间，
+  而按住本身就是选这张牌）；桌面档只关「按住左键期间」的悬停音。按钮悬停不受影响。
 
 ### 4.2 回合切换为什么不用 `turn_count` 单键
 
@@ -141,6 +154,25 @@ autoload 会在 headless 测试里多一份常驻节点、还要额外清理，�
 
 ---
 
+### 4.3 错误音什么时候响（D25.1 语义）
+
+实机反馈③「错误音几乎听不到」的根因不是音量，是**触发面太窄**：D25 只在引擎拒绝
+（`_handle_result` 负码 / 联机拒绝）时响，而玩家日常踩的是 **UI 层先挡下**的操作。
+
+现在的口径：**点了没成功就响一声**，收口在 `GameUI._refuse(msg)` = `play_error()` + `_show_info(msg)`。
+
+| 会响（`_refuse`，UI 层 16 处） | 不响（刻意的） |
+|---|---|
+| 没选牌就出牌 / 化合物 | 只读牌的点按（`_hand_read_only`：看牌不是操作） |
+| 牌型预检不通过（单质 / 顺序 / 族炸 / 有机物 / 卤族互化 / 化合物价态、张数、Σ≠0） | 引擎返回「需要选牌型」（`result == 1`，这是请玩家继续选，不是失败） |
+| 手牌已达上限 / 弃牌张数不对 | 有机物的第二处「打出失败」：它紧跟 `_dispatch_result(result)`，错误音由 `_handle_result` 负责（改 `_refuse` 就双响） |
+| 联机：主机拒绝 / 客人被拒 | 自动流程（AI 跳过、轮转、罚抽）—— 那不是玩家的失误 |
+
+`verify_sfx_hooks.gd` S17 会静态扫描这两份源码：这 16 条文案里只要有一条退回裸
+`_show_info()` 就红。
+
+---
+
 ## 5. 音量 / 静音 / 持久化
 
 | 操作 | 入口 | 落盘 |
@@ -148,6 +180,11 @@ autoload 会在 headless 测试里多一份常驻节点、还要额外清理，�
 | 静音 | 开始页「音效 ▸」页内开关、`M` 键（任何页面） | 立刻 |
 | 音效音量 | 页内 SpinBox 0~100（step 5） | 关闭页面时统一写 |
 | 音乐音量 | 页内 SpinBox（**禁用**，BGM 未接入） | 同上 |
+
+> **D25.1：改完必须回刷小页**。`toggle_mute()` 只改 Sfx 的状态，不动 UI；所以
+> `GameUI._toggle_mute_with_hint()` 与 `set_sfx_muted/sfx_volume/music_volume` 三条转发
+> 改完都调一次 `_sync_audio_page()`。否则游戏页按 M 静音后，开始页小页的开关 / 提示行 /
+> 入口文案还停在旧状态（实机反馈②）。`AudioPage._syncing` 挡住「sync → 回调 → sync」递归。
 
 `user://settings.cfg`：
 
@@ -188,7 +225,7 @@ music_volume=0.7
    正在输入房间端口按 M 不会误静音。
 
 触屏档：`AudioEntryBtn` 与页面内控件都走 `TouchMetrics._apply_touch_sizing()`（补到 48 高、字号 +2），
-`_audio_page` 已加入该函数的页面白名单。
+小页节点（`ui_audio.page()`）已加入该函数的页面白名单。
 
 ---
 
@@ -198,7 +235,8 @@ music_volume=0.7
 
 | 局面 | 声音从哪来 |
 |---|---|
-| 单机出牌 | `GameFlow._handle_result(0)` → `_capture_play_fly_in`（落桌）+ 牌型补音 |
+| 单机出牌 | `GameFlow._handle_result(0)` → `_capture_play_fly_in`（落桌）+ `_play_pattern_sound()`（牌型） |
+| 单机 AI 出牌 | `GameFlow._ai_auto_play()` → `_play_table_sound()`（落桌 + 牌型）—— D25.1 补 |
 | 主机联机出牌 | `ActionRouter.submit()` 当场落子 → `state_applied` → `OnlineUI._note_net_event()` |
 | 客人出牌 / 远端动作 | 收包重放 → `state_applied` → 同一条 `_note_net_event()` |
 | 客人被拒 | `intent_rejected` → `play_error()` |
@@ -221,7 +259,7 @@ music_volume=0.7
 | 套 | 条数 | 覆盖 |
 |---|---|---|
 | `verify_sfx.gd` | 130 | S0 素材（存在 / 16-bit PCM / 48 kHz / 单声道 / 时长对表）；S1 总线 + Limiter + 幂等 + 音量映射 + 9 个播放器归属；S2 播放入口与记账；S3 悬停限流 + 抖动；S4 族炸 A/B 抢占；S5 静音与推子（含越界 clamp） |
-| `verify_sfx_hooks.gd` | 77 | S6 按钮（含「开始按钮真的接在信号上」）；S7 手牌悬停 / 选牌；S8 出牌 / 抽牌 / 弃牌 / 族炸 / 化合物 / 错误；S9 切页；S12 音效小页（入口几何 / 开关 / 推子 / 试听 / 关闭落盘）；S10 持久化（往返 + 脏值 + 还原玩家文件）；S11 边界（引擎零音频符号 / `state_hash` 不变 / 快照无音频字段 / 无 autoload） |
+| `verify_sfx_hooks.gd` | 118 | S6 按钮（含「开始按钮真的接在信号上」）；S7 手牌悬停 / 选牌；S8 出牌 / 抽牌 / 弃牌 / 族炸 / 化合物 / 错误；S9 切页；S12 音效小页（入口几何 / 开关 / 推子 / 试听 / 关闭落盘）；S10 持久化（往返 + 脏值 + 还原玩家文件）；S11 边界（引擎零音频符号 / `state_hash` 不变 / 快照无音频字段 / 无 autoload）；**S13 AI 结果音；S14 M 键与小页同步；S15 一次点牌一声；S16 `_refuse()`；S17 拒绝文案静态扫描** |
 
 跑法：
 
@@ -237,6 +275,10 @@ godot --headless --path . --script tools/run_tests.gd          # 全量 56 套
 | `Sfx.THROTTLE_MS` 改 `0` | `verify_sfx` S3「60ms 内第二次悬停被限流」 |
 | 删掉 `GameFlow._handle_result` 里的 `play_error()` | `verify_sfx_hooks` S8「非法出牌 → 错误音一声」 |
 | 往 `GameManager.gd` 里塞一行含 `Sfx` 的代码 | `verify_sfx_hooks` S11「GameManager.gd 不含音频符号」 |
+| `HandView._hover_sound_allowed()` 直接 `return true` | `verify_sfx_hooks` S15「触屏按住抬牌不响悬停」（实测 plays=1） |
+| 删掉 `GameFlow._ai_auto_play()` 里的 `_play_table_sound()` | `verify_sfx_hooks` S13「AI 出牌 → 落桌 / 牌型音」（实测只剩 refresh 的 turn） |
+| `_toggle_mute_with_hint()` 去掉 `_sync_audio_page()` | `verify_sfx_hooks` S14「M 键 → 小页开关同步」 |
+| 任意一条拒绝文案改回 `_show_info()` | `verify_sfx_hooks` S17 对应那条 |
 
 ---
 
