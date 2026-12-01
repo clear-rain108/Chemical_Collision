@@ -11,8 +11,8 @@
 # 画布 1152×648（project.godot display/window/size/viewport_*），
 # 目标稿见 layout-mock/游玩页布局_目标_v7.png：
 #
-#   y   0 .. 60    状态栏      （左：牌权/桌面文案；右：提示/帮助/退出 工具按钮）
-#   y  62 .. 470   牌桌区      （玩家链 / 桌面大标题 / 牌桌框 / 教程文本）
+#   y   0 .. 60    状态栏      （左：回合·阶段 / 牌权；中：出牌方向；右：五格工具按钮）
+#   y  62 .. 470   牌桌区      （玩家链 / 桌面大标题 / 牌桌框 / 方向环 / 教程文本）
 #   y 186 .. 284   教程文本    （TutorialLabel，牌桌框之上）
 #   y 290 .. 426   牌桌框      （标题 + 出牌槽 + 牌库堆；左让抽屉、右让操作面板列）
 #   y 430 .. 470   提示条      （CardInfoLabel，牌桌底部居中）
@@ -49,6 +49,32 @@ const HINT_LEFT := 320.0
 const HINT_RIGHT := 848.0
 const HINT_BOTTOM := 470.0
 const HINT_H := 40.0
+
+# ---- 状态栏三行（§9：去重后只剩「回合·阶段 / 牌权 / 出牌方向」）----
+# 旧状态栏是一条 16 号字长句：「▶ 玩家1 手牌 8/16 ｜ 牌库 150 ｜ 桌面: 空」——
+# 手牌数、牌库数、桌面文案在画面上都已经有各自的显示位（手牌小标题 / 牌库堆卡背 /
+# 桌面大标题），再抄一遍只是重复。这里只留「不重复且必须随时看到」的三件事。
+const STATUS_TEXT_LEFT := 16.0
+const STATUS_TEXT_RIGHT := 692.0     # 工具按钮簇左沿 700 之前（留 8px 呼吸）
+const STATUS_TURN_TOP := 8.0         # 第一行「第 N 回合 · 出牌阶段」
+const STATUS_TURN_H := 23.0          # 15 号字的 Label 最小高就是 23（不受 offset 约束）
+const STATUS_OWNER_TOP := 32.0       # 第二行「牌权：玩家 1 (人机) ❄⏸」
+const STATUS_OWNER_H := 23.0         # 同上：13 号字最小高 23
+const STATUS_OWNER_W := 330.0        # 13 号字最宽一条（4 字名 + 人机 + ❄⏸）约 300
+const STATUS_DIR_GAP := 14.0         # 「牌权」与「出牌方向」之间的间距
+const STATUS_DIR_W := 260.0
+
+# ---- 出牌方向环（§7）----
+# 环是「这张桌子」本身的方向指示：椭圆虚线 + 两个箭头，逆时针时整环变橙。
+# 圆心与牌桌框同中心（x = 598），横向 330..866 比框（324..872）略窄 ——
+# 之所以不包住框，是因为左边 44..312 被日志抽屉占着，环再宽就会被压在抽屉底下。
+# 纵向 190..374：两个极点（箭头所在处，y = 282）都停在框顶 290 之上，
+# 保证箭头永远看得见；下半圈压到框上的部分由 ContentLayer 里的小卡盖住。
+const RING_CENTER := Vector2(598.0, 282.0)
+const RING_RX := 268.0
+const RING_RY := 92.0
+const RING_ARROW_LEN := 15.0         # 箭头长度（沿切线方向）
+const RING_ARROW_HALF_W := 7.5       # 箭头半宽
 
 # ---- 操作面板列（右侧竖列）----
 const ACTION_LEFT := 890.0
@@ -121,6 +147,66 @@ static func hand_band() -> Rect2:
 
 static func hint_strip() -> Rect2:
 	return Rect2(HINT_LEFT, HINT_BOTTOM - HINT_H, HINT_RIGHT - HINT_LEFT, HINT_H)
+
+
+# ---------------- 状态栏三行（§9）----------------
+
+static func status_turn_rect() -> Rect2:
+	return Rect2(STATUS_TEXT_LEFT, STATUS_TURN_TOP,
+		STATUS_TEXT_RIGHT - STATUS_TEXT_LEFT, STATUS_TURN_H)
+
+
+static func status_owner_rect() -> Rect2:
+	return Rect2(STATUS_TEXT_LEFT, STATUS_OWNER_TOP, STATUS_OWNER_W, STATUS_OWNER_H)
+
+
+static func status_dir_rect() -> Rect2:
+	return Rect2(STATUS_TEXT_LEFT + STATUS_OWNER_W + STATUS_DIR_GAP,
+		STATUS_OWNER_TOP, STATUS_DIR_W, STATUS_OWNER_H)
+
+
+# ---------------- 出牌方向环（§7）----------------
+
+static func ring_rect() -> Rect2:
+	return Rect2(RING_CENTER.x - RING_RX, RING_CENTER.y - RING_RY,
+		RING_RX * 2.0, RING_RY * 2.0)
+
+
+# 参数角 deg（0° = 正右，90° = 正下）→ 椭圆上的点
+static func ring_point(deg: float) -> Vector2:
+	var a := deg_to_rad(deg)
+	return RING_CENTER + Vector2(cos(a) * RING_RX, sin(a) * RING_RY)
+
+
+# deg 增大方向的单位切线。画布 y 向下，所以「deg 增大」在屏幕上是顺时针。
+static func ring_tangent(deg: float) -> Vector2:
+	var a := deg_to_rad(deg)
+	return Vector2(-sin(a) * RING_RX, cos(a) * RING_RY).normalized()
+
+
+# 箭头三角形：尖端朝行进方向（clockwise = false 时整支反转）
+static func ring_arrow(deg: float, clockwise: bool) -> PackedVector2Array:
+	var p := ring_point(deg)
+	var t := ring_tangent(deg)
+	if not clockwise:
+		t = -t
+	var n := Vector2(-t.y, t.x)
+	var tip: Vector2 = p + t * (RING_ARROW_LEN * 0.5)
+	var back: Vector2 = p - t * (RING_ARROW_LEN * 0.5)
+	return PackedVector2Array([tip, back + n * RING_ARROW_HALF_W, back - n * RING_ARROW_HALF_W])
+
+
+# 虚线：把整圈切成 count 段，返回每段「落笔」的起止角度（其余留空）
+static func ring_dash_spans(count: int, ratio: float = 0.55) -> Array:
+	var out: Array = []
+	if count <= 0:
+		return out
+	var step: float = 360.0 / float(count)
+	var span: float = step * clampf(ratio, 0.05, 0.95)
+	for i in range(count):
+		var a0 := step * float(i)
+		out.append(Vector2(a0, a0 + span))
+	return out
 
 
 static func hand_label_band() -> Rect2:
@@ -268,4 +354,49 @@ static func band_violations() -> Array:
 			% [slots.end.y, table.end.y, TABLE_PAD])
 	if slots.end.x > pile.position.x:
 		out.append("出牌槽右 %.0f 压到牌库堆左 %.0f" % [slots.end.x, pile.position.x])
+	# ---- 状态栏三行（§9）：都在状态栏里、左到右不交叠、不顶到工具按钮簇 ----
+	var turn := status_turn_rect()
+	var owner := status_owner_rect()
+	var dir := status_dir_rect()
+	if not status.encloses(turn):
+		out.append("状态栏第一行 %s 出了状态栏 %s" % [str(turn), str(status)])
+	for pair in [["牌权", owner], ["出牌方向", dir]]:
+		if not status.encloses(pair[1]):
+			out.append("状态栏「%s」%s 出了状态栏 %s" % [pair[0], str(pair[1]), str(status)])
+	if turn.end.x > STATUS_TEXT_RIGHT + 0.01:
+		out.append("状态栏第一行右 %.0f 顶到工具按钮簇左 %.0f" % [turn.end.x, STATUS_TEXT_RIGHT])
+	if dir.end.x > STATUS_TEXT_RIGHT + 0.01:
+		out.append("出牌方向右 %.0f 顶到工具按钮簇左 %.0f" % [dir.end.x, STATUS_TEXT_RIGHT])
+	if turn.end.y > owner.position.y:
+		out.append("状态栏第一行底 %.0f 压到牌权行顶 %.0f" % [turn.end.y, owner.position.y])
+	if owner.end.x > dir.position.x:
+		out.append("牌权行右 %.0f 压到出牌方向左 %.0f" % [owner.end.x, dir.position.x])
+	# ---- 出牌方向环（§7）：环在牌桌带里，四邻让开，且与牌桌框同心 ----
+	var ring := ring_rect()
+	if not board.encloses(ring):
+		out.append("方向环 %s 不在牌桌带 %s 内" % [str(ring), str(board)])
+	if not is_equal_approx(RING_CENTER.x, TABLE_LEFT + TABLE_W * 0.5):
+		out.append("方向环圆心 x %.0f 与牌桌框中心 %.0f 不同心"
+			% [RING_CENTER.x, TABLE_LEFT + TABLE_W * 0.5])
+	if ring.position.x < LOG_LEFT + LOG_W:
+		out.append("方向环左 %.0f 被日志抽屉（右 %.0f）压住"
+			% [ring.position.x, LOG_LEFT + LOG_W])
+	if ring.end.x > ACTION_LEFT:
+		out.append("方向环右 %.0f 压到操作面板列左 %.0f" % [ring.end.x, ACTION_LEFT])
+	if ring.end.y > HINT_BOTTOM - HINT_H:
+		out.append("方向环底 %.0f 压到提示条顶 %.0f" % [ring.end.y, HINT_BOTTOM - HINT_H])
+	if ring.position.y < board.position.y:
+		out.append("方向环顶 %.0f 顶到牌桌带顶 %.0f" % [ring.position.y, board.position.y])
+	# 两个极点（箭头所在处）必须停在牌桌框顶之上，否则箭头会被框底色盖掉
+	for deg in [0.0, 180.0]:
+		var p := ring_point(deg)
+		if p.y > TABLE_TOP:
+			out.append("方向环极点 y %.0f 落到牌桌框顶 %.0f 之下（箭头会被盖住）"
+				% [p.y, TABLE_TOP])
+	# 环的箭头不外扩（三角形三点都在环外半个箭头长之内）
+	for deg in [0.0, 180.0]:
+		for v in ring_arrow(deg, true):
+			if v.x < ring.position.x - RING_ARROW_HALF_W or v.x > ring.end.x + RING_ARROW_HALF_W:
+				out.append("方向环箭头 x %.0f 外扩出环 %s" % [v.x, str(ring)])
+				break
 	return out

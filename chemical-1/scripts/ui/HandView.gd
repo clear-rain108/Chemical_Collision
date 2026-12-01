@@ -238,6 +238,23 @@ func _human_players() -> Array:
 	return out
 
 
+# -------- 手牌小标题（M5/§9）--------
+# 「我的手牌: 8/16」：手牌数从状态栏搬到这里 —— 状态栏那句「手牌 8/16」是纯重复，
+# 而小标题本来就贴着手牌，张数写在同一行最直观。
+# 视角与手牌区严格一致（同一个 _hand_view_player）：热座 AI 回合 / 观战看不到牌，
+# 也就不能露出张数（同屏多人会互相数牌）。
+func _update_hand_label() -> void:
+	if _ui.hand_label == null or not is_instance_valid(_ui.hand_label):
+		return
+	var actor = _ui.game_manager.get_current_player() if _ui.game_manager != null else null
+	var view = _hand_view_player(actor)
+	if view == null:
+		_ui.hand_label.text = "我的手牌:"
+		return
+	var limit: int = int(_ui.game_manager.get_hand_limit())
+	_ui.hand_label.text = "我的手牌: %d/%d" % [int(view.get_hand_count()), limit]
+
+
 # 手牌视角座位：
 #   单人类（1 人 + N AI）：永远看自己；AI 回合只读 → 修掉「AI 回合看不到自己的牌」
 #   热座（多人类）    ：只看当前人类；AI 回合返回 null，由调用方显示等待提示

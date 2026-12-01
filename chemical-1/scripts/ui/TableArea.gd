@@ -1,6 +1,6 @@
 # ============================================================
 # scripts/ui/TableArea.gd
-# 顶部状态栏（InfoLabel 玩家链 / 桌面文案）+ 牌桌框（标题 / 出牌槽 / 牌库堆）+ 桌面迷你卡槽。
+# 顶部状态栏（三行：回合·阶段 / 牌权 / 出牌方向）+ 牌桌框（标题 / 出牌槽 / 牌库堆）+ 桌面迷你卡槽。
 # 状态（status_bar_label / table_label / table_card_buttons / _table_sig）留在 root ——
 # _refresh_ui 编排与 _update_info_label 都要读。
 #
@@ -100,8 +100,13 @@ func _update_table_decor() -> void:
 
 
 # ============================================================
-# 八之二、顶部状态栏（当前玩家 / 手牌数 / 上限 / 牌库 / 桌面）
+# 八之二、顶部状态栏（三行：回合·阶段 / 牌权 / 出牌方向）
 # ============================================================
+# §9 去重：旧状态栏是一条 16 号字长句「▶ 玩家1 手牌 8/16 ｜ 牌库 150 ｜ 桌面: 空」，
+# 这三样在画面上都另有显示位（手牌小标题带张数 / 牌库堆卡背写数字 / 桌面大标题），
+# 抄在状态栏里只是重复占地方，还会随牌局变长把按钮挤走。现在只留不重复且必须
+# 随时看到的三件事，几何全部来自 Layout.status_*（三块互不交叠、都在按钮簇左侧）。
+# 字号比目标稿放大一档（15/13/13）：我们的状态栏是 60px 高，目标稿只有 44px。
 func _build_status_bar() -> void:
 	if not _ui.game_page or _ui.status_bar_label != null:
 		return
@@ -113,19 +118,40 @@ func _build_status_bar() -> void:
 	bar.size = Vector2(1152, 60)
 	_ui._layer(0).add_child(bar)
 
-	# 状态栏文字
+	# 第一行：第 N 回合 · 出牌阶段（+ 非标准局模式名）
 	var lbl = Label.new()
-	lbl.position = Vector2(16, 8)
-	# 右端 700..1136 是五格工具按钮簇（重排 ⇅ / 音效 / 提示 / 帮助 / 退出，见 §八之四）：
-	# 文字到 692 截止（宽 676），超长用省略号收尾，不会顶到按钮上。
-	# 676 不是随手收的：最长的一条（带❄⏸、4 字玩家名、8 字牌型、模式后缀）实测正好 676。
-	lbl.size = Vector2(676, 44)
+	lbl.name = "StatusTurnLabel"
+	lbl.position = LAYOUT.status_turn_rect().position
+	lbl.size = LAYOUT.status_turn_rect().size
 	lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	lbl.add_theme_font_size_override("font_size", 16)
+	lbl.add_theme_font_size_override("font_size", 15)
 	lbl.add_theme_color_override("font_color", Color(1, 1, 1, 1))
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_ui._layer(0).add_child(lbl)
 	_ui.status_bar_label = lbl
+
+	# 第二行左：牌权（当前行动者 + 人机 / 冷却❄ / 已过⏸ 徽标）
+	var owner = Label.new()
+	owner.name = "StatusOwnerLabel"
+	owner.position = LAYOUT.status_owner_rect().position
+	owner.size = LAYOUT.status_owner_rect().size
+	owner.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	owner.add_theme_font_size_override("font_size", 13)
+	owner.add_theme_color_override("font_color", Color(0.72, 0.78, 0.85, 1.0))   # #B8C6D6
+	owner.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_ui._layer(0).add_child(owner)
+	_ui.status_owner_label = owner
+
+	# 第二行中：出牌方向（与方向环同源，逆时针时一起变橙）
+	var dir_lbl = Label.new()
+	dir_lbl.name = "StatusDirLabel"
+	dir_lbl.position = LAYOUT.status_dir_rect().position
+	dir_lbl.size = LAYOUT.status_dir_rect().size
+	dir_lbl.add_theme_font_size_override("font_size", 13)
+	dir_lbl.add_theme_color_override("font_color", Color(0.79, 0.84, 0.90, 1.0))  # #C9D6E6
+	dir_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_ui._layer(0).add_child(dir_lbl)
+	_ui.status_dir_label = dir_lbl
 
 	# 状态栏已整合信息，隐藏被遮挡/冗余的旧标签
 	var title = _ui.game_page.get_node_or_null("TitleLabel")
@@ -136,40 +162,40 @@ func _build_status_bar() -> void:
 
 
 
-# -------- 搬运自 scripts/GameUI.gd 第 3216-3243 行 --------
+# -------- 搬运自 scripts/GameUI.gd 第 3216-3243 行（M5 改写成三行）--------
 func _update_status_bar() -> void:
 	if not _ui.status_bar_label or not _ui.game_manager:
 		return
 	var cp = _ui.game_manager.get_current_player()
 	if cp == null:
-		_ui.status_bar_label.text = ""
+		_ui.status_bar_label.text = "等待游戏初始化..."
+		if _ui.status_owner_label: _ui.status_owner_label.text = ""
+		if _ui.status_dir_label: _ui.status_dir_label.text = ""
 		return
 	var ai_tag = "(人机)" if cp.is_ai else ""
 	var cooling = "❄" if cp.clan_bomb_cooling else ""
 	var pass_tag = "⏸" if cp.has_passed else ""
-	var hand_limit = _ui.game_manager.get_hand_limit()
-	var db = _ui.game_manager.get_database()
-	var deck_remain = db.get_remaining_count() if db else 0
-	# 桌面信息
-	var table_txt = "桌面: 空"
-	if _ui.game_manager.get_table_player_index() >= 0:
-		var tp = _ui.game_manager.get_players()[_ui.game_manager.get_table_player_index()]
-		# 桌面牌型以「打出时记录的 table_pattern」为准；按牌面重新检测会把
-		# 「既是族炸又能配成化合物」的牌（如 N + P）显示成另一种，与判定结果矛盾。
-		var pat = _ui.game_manager.get_table_pattern()
-		if pat < 0:
-			pat = _ui.CardPatternsScript.detect_pattern(_ui.game_manager.get_table_cards())
-		var pn = _ui.CardPatternsScript.get_pattern_name(pat)
-		table_txt = "桌面: %s 打出 %s" % [tp.player_name, pn]
-	# D24：非标准局在状态栏末尾挂模式名。为什么不做成单独一行：
-	# 状态栏只有 60px 高、一行字，玩家得随时看到「族炸为什么不用冷却了」。
+	# D24：非标准局在第一行末尾挂模式名 —— 玩家得随时看到「族炸为什么不用冷却了」。
+	# 为什么挂第一行而不是别处：模式是全局属性，和回合/阶段同一层级；
+	# 牌权 / 方向是「谁的回合」，混在一起反而更难扫读。
 	var mode_txt := ""
 	if not _ui.game_manager.is_standard_game_mode():
 		mode_txt = "  ｜  模式 %s" % _ui.game_manager.get_game_mode_name()
-	_ui.status_bar_label.text = "▶ %s %s%s%s  手牌 %d/%d  ｜  牌库 %d  ｜  %s%s" % [
-		cp.player_name, ai_tag, cooling, pass_tag,
-		cp.get_hand_count(), hand_limit, deck_remain, table_txt, mode_txt
-	]
+	_ui.status_bar_label.text = "第 %d 回合 · %s%s" % [
+		int(_ui.game_manager.turn_count) + 1, _phase_text(), mode_txt]
+	if _ui.status_owner_label:
+		_ui.status_owner_label.text = "牌权：%s%s%s%s" % [cp.player_name, ai_tag, cooling, pass_tag]
+	if _ui.status_dir_label:
+		_ui.status_dir_label.text = _ui.ui_ring.status_text(_ui.game_manager)
+		_ui.status_dir_label.add_theme_color_override("font_color",
+			_ui.ui_ring.status_color(_ui.game_manager))
+
+
+# 阶段：弃牌（手牌达上限时点）单独说，其余都是出牌阶段。
+# 不读 game_manager 的内部状态机 —— UI 只在 step_mode 上看得懂「这一手在干什么」。
+func _phase_text() -> String:
+	return "弃牌阶段" if int(_ui.step_mode) == 3 else "出牌阶段"
+
 
 
 # -------- 搬运自 scripts/GameUI.gd 第 3245-3297 行 --------

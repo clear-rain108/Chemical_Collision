@@ -301,7 +301,10 @@ func _test_display_uses_table_pattern() -> void:
 	_check(not table_txt.contains("族炸"), "桌面文本不再误显示「族炸」（实际：%s）" % table_txt)
 
 	var status_txt: String = scene.status_bar_label.text
-	_check(status_txt.contains("化合物"), "状态栏显示「化合物」（实际：%s）" % status_txt)
+	# §9 去重：牌型名只留在「桌面大标题」一处，状态栏不再重复「桌面: …」。
+	# 这里反过来断言状态栏里**不出现错判的「族炸」**：牌型真源仍是 table_pattern。
+	_check(not status_txt.contains("族炸"), "状态栏不重复牌型、也不出现错判（实际：%s）" % status_txt)
+	_check(scene.table_label.text.contains("化合物"), "牌型唯一显示位仍是桌面大标题")
 
 	var info_txt: String = gm.get_all_players_info()
 	_check(info_txt.contains("化合物"), "全量状态文本显示「化合物」")

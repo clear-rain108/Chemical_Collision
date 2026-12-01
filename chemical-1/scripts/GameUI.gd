@@ -31,6 +31,8 @@ const ToastScript = preload("res://scripts/ui/Toast.gd")
 const PageRouterScript = preload("res://scripts/ui/PageRouter.gd")
 const CardMotionScript = preload("res://scripts/ui/CardMotion.gd")
 const HandViewScript = preload("res://scripts/ui/HandView.gd")
+# M5（§7）：出牌方向环 —— 纯绘制的椭圆虚线，几何来自 Layout.ring_*
+const DirectionRingScript = preload("res://scripts/ui/DirectionRing.gd")
 # Slice 3（交互链）
 const ToolRowScript = preload("res://scripts/ui/ToolRow.gd")
 const TableAreaScript = preload("res://scripts/ui/TableArea.gd")
@@ -63,6 +65,7 @@ var ui_toast = null                      # 右栏警告 toast
 var ui_router = null                     # 页面切换 + 层容器
 var ui_motion = null                     # 牌面动效（幽灵牌飞行 / 小卡入场 / 发牌淡入）
 var ui_hand = null                       # 手牌渲染 / 重叠布局 / 悬停 / 拖拽重排 / 价态自适应
+var ui_ring = null                       # 出牌方向环（§7：椭圆虚线 + 箭头，纯绘制）
 var ui_tool = null                       # 工具行三按钮样式 + 几何归一
 var ui_table = null                      # 顶部状态栏 + 桌面文案/小卡槽
 var ui_side = null                       # 桌面小卡 / 右栏日志 / 「按序 ⇅」/ 信息栏
@@ -112,7 +115,10 @@ var ai_spin: SpinBox = null
 var hand_container: Control = null      # 手牌区 (Control，手动重叠布局)
 var info_label: Label = null            # 牌权状态
 var deck_count_label: Label = null      # 牌库计数
-var status_bar_label: Label = null      # 顶部状态栏（当前玩家/手牌/牌库/桌面）
+var status_bar_label: Label = null      # 状态栏第一行（第 N 回合 · 阶段）
+var status_owner_label: Label = null    # 状态栏第二行左（牌权：谁 + 人机/❄/⏸）
+var status_dir_label: Label = null      # 状态栏第二行中（出牌方向 · 顺/逆时针）
+var hand_label: Label = null            # 手牌小标题（「我的手牌: 8/16」，承接状态栏删掉的手牌数）
 var table_label: Label = null           # 桌面信息
 var table_frame: Panel = null           # 牌桌框（M1：桌面底色 + 标题 + 牌库堆）
 var table_title_label: Label = null     # 牌桌框左上角「桌面」小标题
@@ -417,6 +423,7 @@ func _init() -> void:
 	ui_router = PageRouterScript.new(self)
 	ui_motion = CardMotionScript.new(self)
 	ui_hand = HandViewScript.new(self)
+	ui_ring = DirectionRingScript.new(self)
 	ui_tool = ToolRowScript.new(self)
 	ui_table = TableAreaScript.new(self)
 	ui_side = SidePanelsScript.new(self)
@@ -566,6 +573,7 @@ func _setup_pages() -> void:
 			info_label.max_lines_visible = INFO_LABEL_MAX_LINES
 			info_label.clip_text = true
 		table_label = game_page.get_node_or_null("TableLabel")
+		hand_label = game_page.get_node_or_null("HandLabel")
 		log_label = game_page.get_node_or_null("LogLabel")
 		_ensure_log_panel()
 		card_info_label = game_page.get_node_or_null("CardInfoLabel")
@@ -578,6 +586,7 @@ func _setup_pages() -> void:
 		_ensure_layers()
 		_build_status_bar()
 		_build_table_decor()
+		_build_direction_ring()
 		_build_hand_reorder_button()
 		if hint_button:
 			hint_button.toggled.connect(_on_hint_toggled)
@@ -1369,9 +1378,11 @@ func _refresh_ui() -> void:
 	_update_table_label()
 	_update_table_decor()
 	_update_status_bar()
+	_update_direction_ring()
 	_update_log_label()
 	_update_action_panel()
 	_update_hand_buttons()
+	_update_hand_label()
 	_update_card_info_label()
 	_update_deck_count()
 	_update_tutorial_label()
@@ -1390,6 +1401,20 @@ func _build_status_bar() -> void:
 # -------- M1：牌桌框（桌面底色 / 标题 / 牌库堆），同样在 TableArea.gd --------
 func _build_table_decor() -> void:
 	ui_table._build_table_decor()
+
+
+# -------- M5（§7）：出牌方向环在 scripts/ui/DirectionRing.gd --------
+func _build_direction_ring() -> void:
+	ui_ring.build()
+
+
+func _update_direction_ring() -> void:
+	ui_ring.refresh()
+
+
+# -------- M5（§9）：手牌小标题带张数（状态栏不再重复手牌数）--------
+func _update_hand_label() -> void:
+	ui_hand._update_hand_label()
 
 
 func _update_table_decor() -> void:
