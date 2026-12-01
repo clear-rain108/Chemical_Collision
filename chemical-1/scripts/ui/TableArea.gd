@@ -57,6 +57,9 @@ func _build_table_decor() -> void:
 	title.position = title_rect.position - frame_rect.position
 	title.size = title_rect.size
 	frame.add_child(title)
+	# §1/§6 口径：桌面文案（TableLabel）搬进框内标题行后，这四字小标题就是纯重复 ——
+	# 隐藏但保留节点（verify_table_area / verify_layout 仍在量它的矩形与文案）。
+	title.visible = false
 	_ui.table_title_label = title
 
 	# 牌库堆：卡背 + 剩余张数（数字压在卡背上，和实体牌堆的观感一致）
@@ -158,6 +161,14 @@ func _build_status_bar() -> void:
 	if title: title.visible = false
 	var deck = _ui.game_page.get_node_or_null("DeckCountLabel")
 	if deck: deck.visible = false
+	# §2：玩家链 / 人机手牌改成席位卡（Seats.gd）—— 这块文字整块退休，InfoLabel 从此不上屏。
+	# 节点仍留着（_update_info_label 照常写文本，verify_game_mode 读它做纯数据断言），
+	# 只是不可见：卡上已有名字 / 手牌数 / 徽章，文字链再抄一遍就是重复。
+	# 已知取舍：这条 Label 里原本还挂着「【特殊模式】摘要 / 【补充规则】」两行 ——
+	# 模式名状态栏第一行已有（D24），补充规则只在开局选择时决定、中途不再变化，
+	# 需要复查时走帮助页；等 §6「中央区上一手」的副标题位定下来再考虑挪过去。
+	var info = _ui.game_page.get_node_or_null("InfoLabel")
+	if info: info.visible = false
 	# 下方标签的纵向坐标已直接写在 Main.tscn 中（不再运行时下移，避免与桌面牌重叠）
 
 

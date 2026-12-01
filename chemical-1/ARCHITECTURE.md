@@ -1,7 +1,7 @@
 # 化学碰撞 — 程序架构与实现文档
 
-> **版本**: 15.3  
-> **日期**: 2026-11-18  
+> **版本**: 15.4  
+> **日期**: 2026-12-01  
 > **引擎**: Godot 4.x / GDScript
 
 ---
@@ -71,9 +71,11 @@ chemical-1/
 │   ├── TutorialController.gd          ← 教程状态机：关卡初始化/预设手牌/进度检查
 │   ├── HelpContent.gd                 ← 帮助中心内容：3 Tab 卡片数据（静态）
 │   ├── HintAdvisor.gd                 ← 提示：只读候选 + validate_play 交叉验证
-│   ├── ui/                            ← 13 个 UI 模块（RefCounted，只持 _ui 回引；见 §8.0）
+│   ├── ui/                            ← 15 个 UI 模块（RefCounted，只持 _ui 回引；见 §8.0）
 │   │   ├── UITheme / TouchMetrics / Toast / PageRouter / CardMotion
 │   │   ├── HandView / TableArea / SidePanels / ActionPanel / ToolRow / VoteUI
+│   │   ├── Layout（几何真源：纵向带 / 席位卡 / 牌桌框 / 手牌带，纯函数，测试可直 preload）
+│   │   ├── Seats（§2 席位卡：一个对手一张，只读 + 签名缓存）
 │   │   ├── DirectionRing（§7 出牌方向环：椭圆虚线 + 箭头，纯 _draw）
 │   │   └── Sfx（音频层：总线 / 播放器池 / 音量静音 / 事件音效，D25）
 │   ├── pages/                         ← PageChrome / StartPage / SuppRulesPage / ModePage / AudioPage
@@ -95,6 +97,7 @@ chemical-1/
 ├── AUDIO_SFX.md                       ← 音频层实现说明（D25）
 ├── COLORING_DOCUMENTATION.md          ← 元素着色文档
 ├── COMPOUND_MECHANISM_COMPARISON.md   ← 化合物机制对比
+├── M3_PROGRESS_PLAN.md                ← M3 游玩页布局推进台账（§1/§3/§6/§11 剩余项 + 修订记录）
 └── AI_PLAYER_AUDIT.md                ← AI与玩家逻辑对照审计
 ```
 
@@ -398,10 +401,10 @@ tutorial · net` 的 22 个模块里（AI 策略更早拆到了 `AIPlayer.gd`）
 | 2 | **模块只持有一个 `_ui` 回引**；`create_tween()` / `get_tree()` / `queue_redraw()` / `add_child()` 一律走 `_ui.` | 模块是 `RefCounted`，没有这些方法；tween / 定时器必须挂在 root 上，否则换页即泄漏 |
 | 3 | **常量可下沉，root 必须留 `const X := ModScript.X` 别名**，root 里不写字面量 | 测试直读 `scene.CARD_W` / `scene.CARD_H`；两处写字面量迟早改一处忘一处 |
 | 4 | **不加 `class_name`**，一律 `preload` + `const`；模块 `extends RefCounted`，构造函数固定 `_init(ui)` | 沿用工程风格；`_init` 在 root 的 `_init` 里调用（早于 `_ready` 与子节点 `_ready`，转发目标必须已存在） |
-| 5 | **不改测试**：任何「必须改 `tests/*.gd` 才能过」的改动都算方案错了，回退重做 | 56 套测试是验收基线；改测试等于把尺子改短 |
+| 5 | **不改测试**：任何「必须改 `tests/*.gd` 才能过」的改动都算方案错了，回退重做 | 61 套测试是验收基线；改测试等于把尺子改短 |
 | 6 | **「闸门 + 复位」的副作用，复位必须写在所有分支都会走到的位置**；跨手 / 跨帧的副作用优先按 `turn_count` 这类令牌判定，而不是裸布尔 | Slice 2b 的手牌复用路径提前 `return`，把 `ai_triggered = false` 留在重建分支里 → 第一台 AI 打完、人类手牌没变化 → 第二台 AI 永远排不上定时器，单机对局第一手之后必卡（49 套测试全绿也照样发生，见 §8.0 刷新约定末条）。同类事故第二次出现在**引擎侧**：`_finish_clan_bomb_chain()`（族炸接炸链终局）换手却没 `turn_count += 1` → 令牌原地不动 → 单机停在「无人接炸！」后永不续局（见 §8.0 AI 排程末条） |
 
-#### 模块表（`_init()` 里的 26 个 `ui_*` 实例）
+#### 模块表（`_init()` 里的 27 个 `ui_*` 实例）
 
 | 模块 | 文件 | 行数 | 职责 |
 |---|---|---|---|
@@ -410,11 +413,12 @@ tutorial · net` 的 22 个模块里（AI 策略更早拆到了 `AIPlayer.gd`）
 | touch | `ui/TouchMetrics.gd` | 270 | 触屏档判定/几何与字号取值/运行时开关（`--touch-ui`） |
 | toast | `ui/Toast.gd` | 90 | 右栏信息 / 警告 toast |
 | router | `ui/PageRouter.gd` | 140 | `_show_*_page` / 页面淡入（切页音）/ 返回路由 |
-| motion | `ui/CardMotion.gd` | 212 | 幽灵牌飞行 / 小卡入场 / 发牌淡入（出牌 / 抽牌 / 弃牌音） |
+| motion | `ui/CardMotion.gd` | 215 | 幽灵牌飞行 / 小卡入场 / 发牌淡入（出牌 / 抽牌 / 弃牌音） |
 | hand | `ui/HandView.gd` | 1551 | 手牌渲染 / 重叠布局 + **弧形（M3）** / 悬停状态机 / 命中 / 拖拽重排 / 价态面板 / **AI 排程** / **手牌小标题张数（M5）** |
+| seats | `ui/Seats.gd` | 317 | **席位卡（§2）**：一个对手一张卡（头像 / 名字 / 手牌数 / 牌背堆 / 三枚状态徽章 / 行动圆点），签名缓存、只读渲染 |
 | ring | `ui/DirectionRing.gd` | 119 | **出牌方向环（M5/§7）**：椭圆虚线 + 两个箭头，纯 `_draw`，逆时针整环变橙 |
 | tool | `ui/ToolRow.gd` | 183 | 五按钮（重排 ⇅ / 音效 / 提示 / 帮助 / 退出）样式与几何归一 + `SfxBtn` 创建与同步 |
-| table | `ui/TableArea.gd` | 434 | **三行状态栏（M5/§9：回合·阶段 / 牌权 / 出牌方向）** + 桌面文案（含「（投票认定）」标记）+ 牌桌框 / 桌面小卡槽 |
+| table | `ui/TableArea.gd` | 445 | **三行状态栏（M5/§9：回合·阶段 / 牌权 / 出牌方向）** + 桌面文案（含「（投票认定）」标记）+ 牌桌框 / 桌面小卡槽 |
 | side | `ui/SidePanels.gd` | 352 | 牌库堆 / 日志面板 / 规则提醒 / 「重排 ⇅」（`HandReorderBtn`） |
 | action | `ui/ActionPanel.gd` | 527 | 操作面板 + 出牌步骤流按钮（配不平时转「质疑投票」） |
 | hint | `game/HintFlow.gd` | 99 | 提示按钮 → `HintAdvisor` → 自动选牌 + 说明 |
@@ -426,7 +430,7 @@ tutorial · net` 的 22 个模块里（AI 策略更早拆到了 `AIPlayer.gd`）
 | help | `pages/HelpPage.gd` | 499 | 帮助中心（3 Tab 懒加载 / 卡片 / 图鉴小卡） |
 | end | `pages/EndPage.gd` | 257 | 结算页（结算卡 / 统计块 / 按钮去向 / 淡入） |
 | tut | `pages/TutorialPage.gd` | 177 | 教学引导页（三张关卡卡 / 进出路由 / 错峰入场） |
-| level0 | `tutorial/Level0Overlay.gd` | 517 | 第零关 Phase1~3（高亮框 / 引导按钮 / 规则提醒） |
+| level0 | `tutorial/Level0Overlay.gd` | 532 | 第零关 Phase1~3（高亮框 / 引导按钮 / 规则提醒） |
 | online | `net/OnlineUI.gd` | 382 | 联机接线：会话装配 / 座位视角 / 权威事件回调（含事件音）/ 投票三信号转发 / 每帧推进 |
 | room | `pages/RoomPage.gd` | 662 | 房间页（建房 / 加入 / 座位表 / 开局闸门 / 收尾） |
 | vote | `ui/VoteUI.gd` | 352 | 化合物质疑投票遮罩（只读快照：牌面 / 票型分母 / 倒计时 / 两个按钮） |
@@ -952,19 +956,23 @@ Godot 的 `CanvasItem` 排序是 **`z_index` 优先于树顺序**。`GamePage` �
 | `ToastLayer` | `Z_TOAST = 110` | 警告 toast / 引导提示（`_show_center_warning`、`_level0_make_tip_box`） | `_layer(2)` |
 
 - 警告 toast 固定落在右栏上部空白格 `WARNING_TOAST_RECT = (824,62,312,116)`（见「视觉规范工厂」），
-  `LogLabel` 从 y=300 起、`TutorialLabel` 从 y=186 起、`InfoLabel` 只到 x=480 → 不与任何静态节点相交。
+  `LogLabel` 从 y=300 起、`TutorialLabel` 从 y=186 起、席位卡带右沿 824（`Layout.seat_band()`）
+  → 不与任何静态节点相交。
   `_show_center_warning()` 单例复用同一个 `Panel`：连续报错只更新文本并用 `_warning_seq` 作废旧计时器，
   不会叠框也不会被上一条提前熄灭；`_init_game()` / `_on_start_tutorial()` 调 `_hide_warning_toast()` 清场。
 
-- **`InfoLabel` 只放常驻状态**（P14-E）：节点是 `(20,62)-(480,150)`，14px 字正好 4 行，
-  再往下 2px 就是 `TableLabel`(y=152)。因此
-  - `_show_info()` **不再**把消息拼在 `_format_player_status()` 后面（老实现第 5 行起压到「桌面: …」上）；
+- **`InfoLabel` 只放常驻状态**（P14-E）：节点是 `(20,62)-(480,150)`，14px 字正好 4 行。
+  §2 起这块位置改成席位卡（`SeatLayer`），`InfoLabel` 的文本仍在写但 `visible = false` ——
+  保留是为了让 `verify_game_mode` 继续读它做数据断言；详见「席位卡」节。因此
+  - `_show_info()` **不再**把消息拼在 `_format_player_status()` 后面；
   - 引擎侧兜底：绑定时设 `max_lines_visible = INFO_LABEL_MAX_LINES`(4) + `clip_text = true`；
   - 一次性消息的唯一出口是右栏 toast；拒绝原因另外写进 `CardInfoLabel`（804×48，两行放得下），
 	toast 2.5 秒消失后玩家仍看得到，下次刷新自动回到「提示: 可用牌型…」。
 
 - 三个层由 `_ensure_layers()` 幂等创建（`_setup_pages()` 内调用），都是 `GamePage` 的直接子节点、
   全屏 anchor、`mouse_filter = IGNORE`（层自身不拦截，事件仍落到子节点）。
+- **席位卡不是浮层**：`SeatLayer` 也是 `GamePage` 的直接子节点，但插在 `TableFrame` /
+  `DirectionRing` 之后、`ContentLayer` 之前（z 仍为 0），用树序压住环的虚线、同时被抽屉盖住。
 - **新增运行时浮层必须挂进对应层**，不要直接 `game_page.add_child()`；手牌 z 只允许 0 / 10 / 20，
   且必须小于 `Z_SCRIM`，否则会重现穿透。
 - 回归测试：`tests/verify_hand_layout.gd → _test_layers()` 断言层 z 序、层铺满、
@@ -1014,9 +1022,14 @@ M1 把「桌」画了出来，几何仍由 `scripts/ui/Layout.gd` 独家给出�
 | 元素 | 节点 | rect | 由谁摆 |
 |---|---|---|---|
 | 牌桌框 | `TableFrame`（Panel，`_make_panel_style("table_frame")`） | (324,290) 548×136 | `Layout.table_frame()` |
-| 标题 | `TableTitleLabel`（Label 13px「桌面」） | (334,300) 300×23 | `Layout.table_title_rect()` |
+| 标题行文案 | `TableLabel`（Label 13px「桌面: …」） | (334,300) 472×23 | `Layout.table_text_rect()` |
 | 出牌槽 | `table_card_buttons`（72×90 Button） | 按张数居中一行 | `Layout.table_slot_rects(n)` |
 | 牌库堆 | `DeckPile`（Panel）+ `DeckPileLabel`（16px 白字压卡背） | (818,339) 44×60 | `Layout.deck_pile_rect()` |
+
+- **「桌面」四字小标题退休**：`TableTitleLabel` 仍存在但 `visible = false`（与 `TitleLabel` /
+  `DeckCountLabel` 同一处理：保留节点是因为有测试读它的文本），标题行改由 `TableLabel`
+  承担 —— 它原本飘在桌面上方 `(20,152)`，§2 席位卡要占那条带，于是搬进框里同一行。
+  `table_text_rect()` 的宽度取「出牌槽宽」（472），右端正好让开牌库堆。
 
 - 四条边各自让一件事：上 290 让教程文本（底 284）、下 426 让提示条（顶 430）、
   左 324 让日志抽屉（右沿 312）、右 872 让操作面板列（左沿 890）。框高 136 =
@@ -1035,8 +1048,48 @@ M1 把「桌」画了出来，几何仍由 `scripts/ui/Layout.gd` 独家给出�
   抽屉一展开就吃掉最左那张小卡。
 - 明确不做（留给后续里程碑）：弃牌堆计数 —— 引擎侧没有「弃牌堆」状态
   （`GameManager` 只在日志文本里写「弃置 X」），要做必须先让它记一笔；座位/牌权分布
-  仍由 `InfoLabel` 的玩家链承担，不另画座位环。
+  改由 §2 的席位卡承担（见下节），不再靠 `InfoLabel` 的玩家链文字。
 - 回归：`tests/verify_table_area.gd`（77 条）+ `verify_layout.gd` 增设牌桌框相关 11 条。
+
+### 席位卡（M3 §2：一个对手一张卡）
+
+牌桌区上半段（62..186）原来是一行 14px 的玩家链文字（`InfoLabel`），四个人机时挤成
+四段逗号分隔的长句，读不出「谁还有几张牌、轮到谁」。§2 把它换成**一人一张卡**：
+
+| 元素 | 位置（大卡 220×104） | 数据来源 |
+|---|---|---|
+| 头像圆 + 「AI」 | 圆心 (34,52)，r=20 | 固定（本地玩家不出卡） |
+| 名字 | (62,12) 13px | `player_name` |
+| 手牌数「手牌 N」 | (62,34) 11px | `get_hand_count()` |
+| 一小摞牌背（4 张，步进 13） | 从 (62,56) 起，单张 26×33 | 纯装饰，暗示「还有牌」 |
+| 状态徽章（右上竖排 20×20） | 右沿留 36，从上往下每档 24 | ❄ `clan_bomb_cooling` / ⏸ `has_passed` / ⚠ 接炸主人 |
+| 行动圆点（右下 r=5） | (202,78) | `current_player_index == seat` |
+
+- **几何单源**：卡位只来自 `Layout.seat_rects(n)`（n = 人机数），卡内只来自
+  `Layout.seat_metrics(rect)`。分档按「一排放得下多大」决定，不按美观随手写：
+  - 1~3 张：220×104 大卡，y=82；x = 44 / 320 / 596（3 张在 44..816 里均分，间距 56）；
+  - 4~7 张：168×78 紧凑卡，一行最多 4 张，按 44..816 均分（间距 33）；
+	第 5 张起换第二行（y=158），第二行从 x=320 起 —— 让开日志抽屉右沿 312。
+	第二行只在 5 人以上对局出现，第零关（4 人）不会和教程文本同屏。
+  - 为什么 4 张就压小：220×4 = 880 > 可用 808（16..824），不缩放不下；3 张仍用大卡，
+	因为均分后 816 < 824，既保住 v7 卡面尺寸又不会挤在一起。
+- **紧凑卡等比缩放**：`seat_scale(r) = r.h / 104`，卡内所有尺寸（头像半径 / 字号 / 步进）
+  都乘这个系数，字号另有下限（名字 ≥9、手牌 ≥8、徽章 ≥8），防止缩成不可读。
+- **只读 + 签名缓存**：`refresh()` 先拼每个座位的签名
+  `"seat|name|hand|badges|active"`，与上次相同就一个节点都不碰。AI 每手都走
+  `_refresh_ui()`，重建节点会让行动圆点闪烁、也让 tween 白跑。
+- **树序**：`SeatLayer` 是 `GamePage` 的直接子节点，位置在 `TableFrame` / `DirectionRing`
+  之后、`ContentLayer` 之前 —— 卡要压住方向环顶部的虚线，但抽屉展开（`ContentLayer`
+  里的日志面板）要能盖住卡。层自身 `mouse_filter = IGNORE`，卡也不吃点击（纯展示）。
+- **谁不出卡**：本地视角座位不出（手牌带已经代表「我」）。单机取第一个非 AI 座位；
+  联机取 `NetSession.my_seat`，观战（−1）时所有座位都出卡。
+- **`InfoLabel` 保留但隐藏**：文本仍由 `TableArea` 写（`verify_game_mode` 读它做数据断言），
+  只是不再显示。它原先承载的【特殊模式】/【补充规则】两行待重新安置（§6 中央区副标题
+  或帮助页），属于已知缺口。
+- 回归：`tests/verify_seats.gd`（76 条：三档几何 / 卡内几何 / 树序 / 实况卡数与内容 /
+  行动者跟随 / 签名复用 / 三种徽章 / 两块退休文案）。
+- 进度台账：M3 尚未落地的节（§1 桌面底板 / §3 牌库堆形态 / §6 中央「上一手」/
+  遗留文案落点）与「旧稿坐标 ≠ 现实现」的 8 条修订记录，统一记在 `M3_PROGRESS_PLAN.md`。
 
 ### 教程引导文本布局
 
@@ -1062,8 +1115,13 @@ M1 把「桌」画了出来，几何仍由 `scripts/ui/Layout.gd` 独家给出�
   「小卡压教程文本」这条老 bug 从几何上消失（教程文本 186..284、牌桌框从 290 起）；
   小卡也不再落进日志抽屉的展开区（抽屉右沿 312 < 框左 324）—— 旧槽位
   `(20,186) 580×90` 与抽屉 `(44,186) 268×280` 是**真的重叠**，抽屉一展开就吃掉最左那张牌。
+- **§2 之后**：教程文本带 186..284 的下方是牌桌框，上方是席位卡带（两行紧凑卡最底 236，
+  只在 5 人以上对局出现，教程文本那时也在 620..1125 —— 两者 x 不相交）。第零关是 4 人局，
+  只有一行席位卡（底 186），与教程文本刚好错开。
 - 回归测试：`verify_hand_layout.gd → _test_tutorial_layout()` 断言教程文本与桌面小卡槽 /
-  日志区 / InfoLabel / HandLabel / HandContainer / CardInfoLabel 均不相交，宽高足够 4 行。
+  日志区 / HandLabel / HandContainer / CardInfoLabel 均不相交，宽高足够 4 行；
+  `_test_info_label_budget()` 断言 `InfoLabel` 已隐藏、`TableLabel` 落在 `table_text_rect()`；
+  `verify_seats.gd → _test_retired_labels()` 断言席位卡不压教程文本带与抽屉最高形态。
 
 ### 动态 Label 的 autowrap 顺序（踩过两次）
 

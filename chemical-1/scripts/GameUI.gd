@@ -33,6 +33,8 @@ const CardMotionScript = preload("res://scripts/ui/CardMotion.gd")
 const HandViewScript = preload("res://scripts/ui/HandView.gd")
 # M5（§7）：出牌方向环 —— 纯绘制的椭圆虚线，几何来自 Layout.ring_*
 const DirectionRingScript = preload("res://scripts/ui/DirectionRing.gd")
+# M3（§2）：席位卡 —— 每个对手一张卡，几何来自 Layout.seat_*
+const SeatsScript = preload("res://scripts/ui/Seats.gd")
 # Slice 3（交互链）
 const ToolRowScript = preload("res://scripts/ui/ToolRow.gd")
 const TableAreaScript = preload("res://scripts/ui/TableArea.gd")
@@ -66,6 +68,7 @@ var ui_router = null                     # 页面切换 + 层容器
 var ui_motion = null                     # 牌面动效（幽灵牌飞行 / 小卡入场 / 发牌淡入）
 var ui_hand = null                       # 手牌渲染 / 重叠布局 / 悬停 / 拖拽重排 / 价态自适应
 var ui_ring = null                       # 出牌方向环（§7：椭圆虚线 + 箭头，纯绘制）
+var ui_seats = null                      # 席位卡（§2：每个对手一张卡，替掉旧 InfoLabel 文字链）
 var ui_tool = null                       # 工具行三按钮样式 + 几何归一
 var ui_table = null                      # 顶部状态栏 + 桌面文案/小卡槽
 var ui_side = null                       # 桌面小卡 / 右栏日志 / 「按序 ⇅」/ 信息栏
@@ -424,6 +427,7 @@ func _init() -> void:
 	ui_motion = CardMotionScript.new(self)
 	ui_hand = HandViewScript.new(self)
 	ui_ring = DirectionRingScript.new(self)
+	ui_seats = SeatsScript.new(self)
 	ui_tool = ToolRowScript.new(self)
 	ui_table = TableAreaScript.new(self)
 	ui_side = SidePanelsScript.new(self)
@@ -587,6 +591,7 @@ func _setup_pages() -> void:
 		_build_status_bar()
 		_build_table_decor()
 		_build_direction_ring()
+		_build_seats()
 		_build_hand_reorder_button()
 		if hint_button:
 			hint_button.toggled.connect(_on_hint_toggled)
@@ -1379,6 +1384,7 @@ func _refresh_ui() -> void:
 	_update_table_decor()
 	_update_status_bar()
 	_update_direction_ring()
+	_update_seats()
 	_update_log_label()
 	_update_action_panel()
 	_update_hand_buttons()
@@ -1410,6 +1416,15 @@ func _build_direction_ring() -> void:
 
 func _update_direction_ring() -> void:
 	ui_ring.refresh()
+
+
+# -------- M3（§2）：席位卡在 scripts/ui/Seats.gd --------
+func _build_seats() -> void:
+	ui_seats.build()
+
+
+func _update_seats() -> void:
+	ui_seats.refresh()
 
 
 # -------- M5（§9）：手牌小标题带张数（状态栏不再重复手牌数）--------

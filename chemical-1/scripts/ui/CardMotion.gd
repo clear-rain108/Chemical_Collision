@@ -6,6 +6,9 @@
 # ============================================================
 extends RefCounted
 
+# ---- 几何唯一真源（§12.1）：Fly-in 兜底落点也不再写死坐标 ----
+const LayoutScript = preload("res://scripts/ui/Layout.gd")
+
 var _ui = null
 
 
@@ -138,9 +141,9 @@ func _replay_play_fly_in(snaps: Array) -> void:
 				used.append(k)
 				break
 		if target.size == Vector2.ZERO:
-			# 桌面没对上（理论上不会）→ 至少朝桌面小卡槽飞过去，别原地消失
-			var slot := Rect2(Vector2(20, 186), Vector2(72, 90))
-			target = slot
+			# 桌面没对上（理论上不会）→ 至少朝出牌槽第一格飞过去，别原地消失。
+			# 落点取 Layout（§12.1），否则会飞到已经属于席位卡的 62..186 带里。
+			target = LayoutScript.table_slot_rects(1)[0]
 		var to: Vector2 = target.position + (target.size - Vector2(_ui.CARD_W, _ui.CARD_H)) * 0.5
 		_ui._fly_ghost(ghost, to, _ui.PLAY_FLY_SCALE, _ui.PLAY_FLY_MS, 0.03 * float(i), _ui.PLAY_FLY_ARC)
 

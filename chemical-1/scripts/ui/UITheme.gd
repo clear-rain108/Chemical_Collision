@@ -11,6 +11,10 @@
 # ============================================================
 extends RefCounted
 
+# 席位卡「当前行动者」的强调色（#27AE60）：卡描边 / 头像圈 / 右下小圆点三处同色。
+# 单独提成常量是为了让三个 kind 一致，改色只改这一行。
+const SEAT_ACTIVE_GREEN := Color(0.153, 0.682, 0.376, 1.0)
+
 var _ui = null
 
 
@@ -22,6 +26,8 @@ func _init(ui) -> void:
 # kind: card / card_selected / card_hover / card_hover_selected
 #       mini_card / mini_card_hover / button / tab_on / tab_off
 #       table_frame / deck_pile（M1 牌桌框 + 牌库堆）
+#       seat_card / seat_card_active / seat_avatar / seat_avatar_active /
+#       seat_card_back / seat_badge_* / seat_active_dot（M3 §2 席位卡）
 #       toast_warning / toast_info
 #
 # 两个入口，`match` 只有一份（数值仍只有一处真源）：
@@ -95,6 +101,33 @@ func _build_style(kind: String) -> StyleBoxFlat:
 		"valence_chip":
 			# 卡面价态圆底：极浅暖底，把 12~15px 的红色价态文字从白卡面上托起来
 			_style_base(sb, Color(0.98, 0.93, 0.93, 1.0), Color(0, 0, 0, 0), 0, _ui.CHIP_RADIUS, false)
+		"seat_card":
+			# 席位卡（§2）：白底浮卡，与手牌同圆角；描边中性灰（谁轮到行动才换绿粗边）
+			_style_base(sb, Color(1.0, 1.0, 1.0, 0.97), _ui.BORDER_NEUTRAL, _ui.BORDER_W, _ui.PANEL_RADIUS, true)
+		"seat_card_active":
+			# 当前行动者：#27AE60 描边 2px（与「轮到它」小圆点、头像绿圈同色）
+			_style_base(sb, Color(1.0, 1.0, 1.0, 0.99), SEAT_ACTIVE_GREEN, _ui.BORDER_W_ACTIVE, _ui.PANEL_RADIUS, true)
+		"seat_avatar":
+			# 头像圆底：#DEE8F4 填充 + #8EA6C0 描边（圆角在 Seats.gd 里按半径设成 r）
+			_style_base(sb, Color(0.871, 0.910, 0.957, 1.0), Color(0.557, 0.651, 0.753, 1.0), _ui.BORDER_W, 999, false)
+		"seat_avatar_active":
+			_style_base(sb, Color(0.871, 0.910, 0.957, 1.0), SEAT_ACTIVE_GREEN, _ui.BORDER_W_ACTIVE, 999, false)
+		"seat_card_back":
+			# 席位卡里的一小摞牌背：与牌库堆同色系，但描边细一档（尺寸只有 26×33）
+			_style_base(sb, Color(0.173, 0.243, 0.314, 1.0), Color(0.4, 0.55, 0.7, 1.0), _ui.BORDER_W, 4, false)
+		"seat_badge_cooling":
+			# 冷却中（族炸冷却）—— 与「警告」同色系
+			_style_base(sb, Color(0.902, 0.494, 0.133, 1.0), Color(0, 0, 0, 0), 0, 999, false)
+		"seat_badge_passed":
+			# 本回合已过牌
+			_style_base(sb, Color(0.498, 0.549, 0.553, 1.0), Color(0, 0, 0, 0), 0, 999, false)
+		"seat_badge_chain":
+			# 接炸中（族炸接炸链的主人）
+			_style_base(sb, Color(0.753, 0.224, 0.169, 1.0), Color(0, 0, 0, 0), 0, 999, false)
+		"seat_active_dot":
+			# 卡右下角的「轮到它」小实心圆（半径同样在 Seats.gd 里按几何设）
+			_style_base(sb, SEAT_ACTIVE_GREEN, Color(0, 0, 0, 0), 0, 999, false)
+
 		"tab_on":
 			# 帮助中心 Tab（选中）：白底 + 底部 3px 蓝色下划线
 			_style_base(sb, Color(1.0, 1.0, 1.0, 1.0), Color(0, 0, 0, 0), 0, 0, false)

@@ -6,6 +6,9 @@
 # ============================================================
 extends RefCounted
 
+# 几何唯一真源（§2 席位带 / §1 牌桌框）；本文件原本只写死坐标，改一处忘一处
+const LayoutScript = preload("res://scripts/ui/Layout.gd")
+
 var _ui = null
 
 
@@ -27,27 +30,30 @@ func _level0_start_phase1() -> void:
 func _level0_ui_steps() -> Array:
 	return [
 		{
-			"title": "玩家顺序和手牌数",
-			"desc": "这是【玩家顺序和手牌数】\n显示每位玩家的名字、人机标签、手牌张数，以及当前轮到谁（◄标记）",
-			"target": "info_label",
-			"pos": Vector2(20, 60),
-			"size": Vector2(460, 88),
+			"title": "对手席位",
+			"desc": "这是【对手席位】\n每位对手一张卡：名字、手牌张数、一小摞牌背，绿描边 + 右下小圆点表示「轮到它」；右上角徽章是状态（❄ 族炸冷却 / ⏸ 已过牌 / ⚠ 接炸中）",
+			"target": "seats",
+			# §2 起席位卡占桌面带上半段（Layout.seat_band() = 16..824 × 62..186），
+			# 旧文案「玩家顺序和手牌数」指的 InfoLabel 文字链已经退休
+			"pos": LayoutScript.seat_band().position,
+			"size": LayoutScript.seat_band().size,
 		},
 		{
 			"title": "桌面的牌",
 			"desc": "这是【桌面的牌】\n显示当前桌面上的牌是谁打出的、牌型是什么、有无特殊状态（如免疫、接炸中）",
 			"target": "table_label",
-			"pos": Vector2(20, 150),
-			"size": Vector2(600, 130),
+			# 桌面文案搬进牌桌框标题行后，高亮框直接框整块牌桌（标题 + 出牌槽 + 牌库堆）
+			"pos": LayoutScript.table_frame().position,
+			"size": LayoutScript.table_frame().size,
 		},
 		{
 			"title": "手牌区",
 			"desc": "这是【手牌区】\n你的手牌在这里显示，每张牌为95×118px的原子牌面，牌多时自动重叠排列，鼠标悬停可展开查看\n点击可选中（黄色高亮）",
 			"target": "hand_container",
 			# T0 起手牌带在 490..648（上方是提示条与左下角日志抽屉），
-			# 高亮框把「我的手牌:」标题与牌列一起圈住：(16,466) 804×182
-			"pos": Vector2(16, 466),
-			"size": Vector2(804, 182),
+			# 高亮框把「我的手牌:」标题与牌列一起圈住（16,466 804×182），几何取自 Layout
+			"pos": LayoutScript.hand_focus_rect().position,
+			"size": LayoutScript.hand_focus_rect().size,
 		},
 		{
 			"title": "出牌区",

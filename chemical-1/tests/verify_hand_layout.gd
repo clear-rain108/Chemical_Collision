@@ -715,11 +715,14 @@ func _test_warning_toast(scene) -> void:
 # ---- 左上状态栏：只放常驻状态、4 行硬上限，一次性消息统一走 toast（P14-E）----
 # 历史 bug：_show_info() 把「牌不够大！/ Σ…」拼在状态后面，第 5 行溢出到 y=152 的
 # 「桌面: …」上，真机截图里就是那团压住的灰字。
+# §2 之后这块 Label 整块退休（visible = false）：玩家链 / 人机手牌改由席位卡承担，
+# 但节点与 4 行上限都保留 —— _update_info_label 照常写文本，verify_game_mode 也还读它。
 func _test_info_label_budget(scene) -> void:
 	var info: Label = scene.info_label
-	_check(info != null, "InfoLabel 已绑定（左上状态栏）")
+	_check(info != null, "InfoLabel 节点仍在（§2 起整块隐藏，节点不删）")
 	if info == null:
 		return
+	_check(not info.visible, "§2：InfoLabel 已隐藏（玩家链改由席位卡承担）")
 	_check(info.max_lines_visible == scene.INFO_LABEL_MAX_LINES,
 		"状态栏设了 %d 行上限（实际 %d）" % [scene.INFO_LABEL_MAX_LINES, info.max_lines_visible])
 	_check(info.clip_text, "状态栏开启 clip_text（超长也不越界）")
@@ -729,6 +732,10 @@ func _test_info_label_budget(scene) -> void:
 		var info_bottom: float = info.position.y + info.size.y
 		_check(info_bottom <= table_lbl.position.y,
 			"状态栏底边 %.1f 不越过「桌面: …」顶边 %.1f" % [info_bottom, table_lbl.position.y])
+		_check(Rect2(table_lbl.position, table_lbl.size) == LayoutScript.table_text_rect(),
+			"「桌面: …」搬进牌桌框标题行 %s（实际 %s）"
+				% [str(LayoutScript.table_text_rect()),
+					str(Rect2(table_lbl.position, table_lbl.size))])
 
 	var before_text: String = info.text
 	var before_lines: int = info.get_line_count()
@@ -740,8 +747,13 @@ func _test_info_label_budget(scene) -> void:
 		"调用 _show_info 前后状态栏行数不变（%d）" % before_lines)
 	_check(info.get_line_count() <= scene.INFO_LABEL_MAX_LINES,
 		"状态栏行数不超上限（%d <= %d）" % [info.get_line_count(), scene.INFO_LABEL_MAX_LINES])
-	_check(info.text.contains("●"), "状态栏仍显示常驻牌权链（%s）" % info.text.replace("\n", " / "))
 	_check(before_text != "" or info.text != "", "状态栏非空")
+	# §2：玩家链改由席位卡承担 —— 卡数 = 玩家数 - 1（不含自己）
+	var gm = scene.game_manager
+	if gm != null:
+		_check(scene.ui_seats.card_count() == gm.get_player_count() - 1,
+			"席位卡张数 = 玩家数 - 1（%d 张 / %d 人）"
+				% [scene.ui_seats.card_count(), gm.get_player_count()])
 	var lbl = scene.get("_warning_label")
 	_check(lbl != null and String(lbl.text).contains("牌不够大"),
 		"同一条消息改由右栏 toast 承担（%s）" % (String(lbl.text).replace("\n", " / ") if lbl else "无"))
