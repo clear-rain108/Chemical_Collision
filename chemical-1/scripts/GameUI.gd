@@ -114,6 +114,10 @@ var info_label: Label = null            # 牌权状态
 var deck_count_label: Label = null      # 牌库计数
 var status_bar_label: Label = null      # 顶部状态栏（当前玩家/手牌/牌库/桌面）
 var table_label: Label = null           # 桌面信息
+var table_frame: Panel = null           # 牌桌框（M1：桌面底色 + 标题 + 牌库堆）
+var table_title_label: Label = null     # 牌桌框左上角「桌面」小标题
+var deck_pile: Panel = null             # 牌库堆（卡背）
+var deck_pile_label: Label = null       # 牌库堆上的剩余张数
 var log_label: Label = null             # 游戏日志
 var _log_panel: Panel = null            # 日志底板（半透明圆角，与 log_label 同显隐）
 var _log_title: Button = null           # 日志标题条（点一下折叠 / 展开）
@@ -562,6 +566,7 @@ func _setup_pages() -> void:
 		deck_count_label = game_page.get_node_or_null("DeckCountLabel")
 		_ensure_layers()
 		_build_status_bar()
+		_build_table_decor()
 		_build_hand_reorder_button()
 		if hint_button:
 			hint_button.toggled.connect(_on_hint_toggled)
@@ -1351,6 +1356,7 @@ func _refresh_ui() -> void:
 		return
 	_update_info_label()
 	_update_table_label()
+	_update_table_decor()
 	_update_status_bar()
 	_update_log_label()
 	_update_action_panel()
@@ -1368,6 +1374,15 @@ func _update_info_label() -> void:
 # -------- 以下方法已搬进 scripts/ui/TableArea.gd（Slice 3 纯搬运，这里只留同名转发） --------
 func _build_status_bar() -> void:
 	ui_table._build_status_bar()
+
+
+# -------- M1：牌桌框（桌面底色 / 标题 / 牌库堆），同样在 TableArea.gd --------
+func _build_table_decor() -> void:
+	ui_table._build_table_decor()
+
+
+func _update_table_decor() -> void:
+	ui_table._update_table_decor()
 
 
 # -------- 以下方法已搬进 scripts/ui/TableArea.gd（Slice 3 纯搬运，这里只留同名转发） --------

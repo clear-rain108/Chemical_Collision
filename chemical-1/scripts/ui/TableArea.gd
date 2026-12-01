@@ -1,13 +1,17 @@
 # ============================================================
 # scripts/ui/TableArea.gd
-# 顶部状态栏（InfoLabel 玩家链 / 桌面文案）+ 桌面迷你卡槽（72×90，横向压缩居中）。
+# 顶部状态栏（InfoLabel 玩家链 / 桌面文案）+ 牌桌框（标题 / 出牌槽 / 牌库堆）+ 桌面迷你卡槽。
 # 状态（status_bar_label / table_label / table_card_buttons / _table_sig）留在 root ——
 # _refresh_ui 编排与 _update_info_label 都要读。
 #
 # 由 tools/move_funcs.gd 从 scripts/GameUI.gd 机械搬运（Slice 3，纯搬运）。
+# M1 起「牌桌框」也归这里（_build_table_decor / _update_table_decor）。
 # 约定：状态与常量留在 root，模块只经 _ui 读写；不缓存判定结果、不复制字段。
 # ============================================================
 extends RefCounted
+
+# 几何唯一真源（无依赖，preload 不成环）
+const LAYOUT = preload("res://scripts/ui/Layout.gd")
 
 var _ui = null
 
@@ -17,6 +21,84 @@ func _init(ui) -> void:
 
 
 # -------- 搬运自 scripts/GameUI.gd 第 3185-3214 行 --------
+# ============================================================
+# 八之二·五、牌桌框（M1）：桌面底色 + 「桌面」标题 + 牌库堆
+# ============================================================
+# 为什么要插在 GamePage 的第 1 个位置（GameBackground 之后）：
+#   牌桌框是「桌面」，必须压在所有静态文字（InfoLabel / TableLabel / TutorialLabel）
+#   与运行时小卡（ContentLayer）之下 —— 挂在 ContentLayer 里就会盖住教程文本，
+#   挂在 GamePage 末尾会盖住状态栏。所以按树序插到背景之后、其余静态节点之前。
+# mouse_filter = IGNORE：它只是一块底色，绝不能吃手牌 / 按钮的点击。
+func _build_table_decor() -> void:
+	if _ui.game_page == null or not is_instance_valid(_ui.game_page):
+		return
+	if _ui.table_frame != null and is_instance_valid(_ui.table_frame):
+		return
+	var frame_rect: Rect2 = LAYOUT.table_frame()
+	var frame := Panel.new()
+	frame.name = "TableFrame"
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_theme_stylebox_override("panel", _ui._make_panel_style("table_frame"))
+	frame.position = frame_rect.position
+	frame.size = frame_rect.size
+	_ui.game_page.add_child(frame)
+	# 背景之后、任何静态文字之前（GameBackground 是 index 0）
+	_ui.game_page.move_child(frame, mini(1, _ui.game_page.get_child_count() - 1))
+	_ui.table_frame = frame
+
+	var title_rect: Rect2 = LAYOUT.table_title_rect()
+	var title := Label.new()
+	title.name = "TableTitleLabel"
+	title.text = "桌面"
+	title.add_theme_font_size_override("font_size", 13)
+	title.add_theme_color_override("font_color", _ui.TABLE_TEXT_COLOR)
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title.position = title_rect.position - frame_rect.position
+	title.size = title_rect.size
+	frame.add_child(title)
+	_ui.table_title_label = title
+
+	# 牌库堆：卡背 + 剩余张数（数字压在卡背上，和实体牌堆的观感一致）
+	var pile_rect: Rect2 = LAYOUT.deck_pile_rect()
+	var pile := Panel.new()
+	pile.name = "DeckPile"
+	pile.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pile.add_theme_stylebox_override("panel", _ui._make_panel_style("deck_pile"))
+	pile.tooltip_text = "牌库剩余张数"
+	pile.position = pile_rect.position - frame_rect.position
+	pile.size = pile_rect.size
+	frame.add_child(pile)
+	_ui.deck_pile = pile
+
+	var cnt := Label.new()
+	cnt.name = "DeckPileLabel"
+	cnt.text = "—"
+	cnt.add_theme_font_size_override("font_size", 16)
+	cnt.add_theme_color_override("font_color", Color(1, 1, 1, 1))
+	cnt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cnt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	cnt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cnt.position = Vector2(0, 0)
+	cnt.size = pile_rect.size
+	pile.add_child(cnt)
+	_ui.deck_pile_label = cnt
+
+
+# 每帧刷新只改一个数字：牌库堆 / 牌桌框都是常驻节点，不参与重建
+func _update_table_decor() -> void:
+	if _ui.deck_pile_label == null or not is_instance_valid(_ui.deck_pile_label):
+		return
+	var n: int = 0
+	var db = _ui.game_manager.get_database() if _ui.game_manager != null else null
+	if db != null:
+		n = int(db.get_remaining_count())
+	_ui.deck_pile_label.text = str(n)
+	# 牌库抽空：卡背压暗一档 + 文案归零，避免「0 张还在抽」的错觉
+	if _ui.deck_pile != null and is_instance_valid(_ui.deck_pile):
+		_ui.deck_pile.modulate = Color(1, 1, 1, 1) if n > 0 else Color(1, 1, 1, 0.45)
+
+
 # ============================================================
 # 八之二、顶部状态栏（当前玩家 / 手牌数 / 上限 / 牌库 / 桌面）
 # ============================================================
@@ -242,21 +324,15 @@ func _update_table_label() -> void:
 		_ui._table_sig = new_sig
 
 		# 桌面牌槽位："桌面: …"文字下方的那一行，多张时自动压缩并水平居中
-		var slot_left := 20.0
-		var slot_w := 580.0
-		var slot_y := 186.0
-		if _ui.table_label:
-			slot_y = _ui.table_label.position.y + _ui.table_label.size.y + 4.0
-		var mini_step: float = 80.0
-		if cards.size() > 1:
-			mini_step = min(80.0, (slot_w - 72.0) / float(cards.size() - 1))
-		var row_w: float = 72.0 + mini_step * float(cards.size() - 1)
-		var start_x: float = slot_left + max(0.0, (slot_w - row_w) * 0.5)
+		# 出牌槽位：牌桌框内、标题行下方那一行，多张时自动压缩并水平居中。
+		# M1 起几何只在 Layout.table_slot_rects() 里算 —— 原来写死的 (20, 186) / 580 宽
+		# 和日志抽屉（能长到 y=186、右沿 312）重叠：抽屉一展开就压掉最左那张牌。
+		var slot_rects: Array = LAYOUT.table_slot_rects(cards.size())
 		# 同一批牌 + 同一牌型 → 复用现有小卡：只重算槽位，不销毁 / 不重建 / 不重播动画。
 		# 槽位本身必须重算：「桌面: …」文字换行后高度会变，小卡得跟着下移。
 		if not replay and _reuse_mini_cards(cards.size()):
 			for i in range(cards.size()):
-				_ui.table_card_buttons[i].position = Vector2(start_x + i * mini_step, slot_y)
+				_ui.table_card_buttons[i].position = slot_rects[i].position
 			return
 		_clear_mini_cards()
 		for i in range(cards.size()):
@@ -264,7 +340,7 @@ func _update_table_label() -> void:
 			if card_valences.has(i):
 				cv = card_valences[i]
 			var mini_btn = _ui._build_mini_card_button(cards[i], cv)
-			mini_btn.position = Vector2(start_x + i * mini_step, slot_y)
+			mini_btn.position = slot_rects[i].position
 			_ui._layer(0).add_child(mini_btn)
 			_ui.table_card_buttons.append(mini_btn)
 			if replay:

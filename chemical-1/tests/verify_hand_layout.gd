@@ -3,6 +3,8 @@ extends SceneTree
 
 const CardDatabaseScript = preload("res://scripts/CardDatabase.gd")
 const CardDataScript = preload("res://scripts/CardData.gd")
+# 牌桌框 / 出牌槽几何的唯一真源（M1 起小卡不再写死 20..600）
+const LayoutScript = preload("res://scripts/ui/Layout.gd")
 
 var fails: int = 0
 
@@ -167,13 +169,14 @@ func _test_tutorial_layout(scene) -> void:
 		return
 	var tr := Rect2(tl.position, tl.size)
 
-	# 桌面小卡槽：\"桌面: …\" 下方一行，单张 72x90，横向 20..600（见 _update_table_label）
+	# 桌面小卡槽：牌桌框内的出牌槽可用区（M1 起由 Layout.table_slot_area() 给出，
+	# 原来是写死的 (20, 「桌面: …」下沿 + 4) 580 宽，和日志抽屉的展开区重叠）
 	var tbl = gp.get_node_or_null("TableLabel")
 	_check(tbl != null, "TableLabel 节点存在")
 	if tbl:
-		var slot := Rect2(20.0, tbl.position.y + tbl.size.y + 4.0, 580.0, 90.0)
+		var slot: Rect2 = LayoutScript.table_slot_area()
 		_check(not slot.intersects(tr),
-			"教程文本不与桌面小卡槽重叠 (tutorial=%s slot=%s)" % [str(tr), str(slot)])
+			"教程文本不与出牌槽重叠 (tutorial=%s slot=%s)" % [str(tr), str(slot)])
 
 	# 右侧日志区：曾经与教程文本同处一段时间，导致文字互相压盖
 	var lg = gp.get_node_or_null("LogLabel")

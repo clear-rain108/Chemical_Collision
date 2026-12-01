@@ -939,6 +939,39 @@ Godot 的 `CanvasItem` 排序是 **`z_index` 优先于树顺序**。`GamePage` �
 - 回归测试：`verify_motion.gd → _test_play_and_discard_motion()`（发牌淡入 / 同批不重播 /
   幽灵牌挂 ContentLayer + `mouse_filter=IGNORE` + `z=Z_DRAG` / 播完自释放 / 弃牌向上抬起）
 
+### 牌桌框（M1：桌面底色 / 标题 / 出牌槽 / 牌库堆）
+
+牌桌区（y 62..470）以前只有三样东西：`InfoLabel` 玩家链、`TableLabel` 一行「桌面: …」、
+以及飘在 (20,186) 的一排小卡 —— 没有边界、牌库没有可视节点，小卡还和日志抽屉抢地。
+M1 把「桌」画了出来，几何仍由 `scripts/ui/Layout.gd` 独家给出：
+
+| 元素 | 节点 | rect | 由谁摆 |
+|---|---|---|---|
+| 牌桌框 | `TableFrame`（Panel，`_make_panel_style("table_frame")`） | (324,290) 548×136 | `Layout.table_frame()` |
+| 标题 | `TableTitleLabel`（Label 13px「桌面」） | (334,300) 300×23 | `Layout.table_title_rect()` |
+| 出牌槽 | `table_card_buttons`（72×90 Button） | 按张数居中一行 | `Layout.table_slot_rects(n)` |
+| 牌库堆 | `DeckPile`（Panel）+ `DeckPileLabel`（16px 白字压卡背） | (818,339) 44×60 | `Layout.deck_pile_rect()` |
+
+- 四条边各自让一件事：上 290 让教程文本（底 284）、下 426 让提示条（顶 430）、
+  左 324 让日志抽屉（右沿 312）、右 872 让操作面板列（左沿 890）。框高 136 =
+  标题行 23（13 号字的 Label 最小高，不是 20）+ 1 + 小卡 90 + 下留白 12。
+- **树序也是几何**：`TableFrame` 必须是 `GamePage` 的第 1 个子节点（`GameBackground` 之后）。
+  它是「桌面」，要压在所有静态文字与 ContentLayer 小卡**之下**；挂进 ContentLayer 末尾
+  会盖住教程文本，挂到 GamePage 末尾会盖住状态栏 —— 纯 rect 断言查不出「被兄弟盖住」，
+  所以 `verify_table_area._test_draw_order()` 直接比较 `get_index()`。
+  另：`mouse_filter = IGNORE`，底色块绝不能吃手牌 / 按钮的点击。
+- 牌库堆是**可视节点**：`_update_table_decor()` 每帧只改一个数字（`db.get_remaining_count()`），
+  抽空时把卡背压暗到 0.45 透明度；`_refresh_ui()` 里紧跟 `_update_table_label()` 调用。
+  它和状态栏的「牌库 N」是同一份数据，只是把「还剩多少」画成了实体牌堆。
+- 出牌槽纯函数：`table_slot_step(n)` / `table_slot_rects(n)` —— 牌少时 80px 间距、
+  牌多时压缩到刚好排满 `table_slot_area()`（472 宽，8 张时间距 57），始终整行居中。
+  这同时修掉一条隐藏 bug：旧槽位 `(20,186) 580×90` 与日志抽屉 `(44,186) 268×280` 重叠，
+  抽屉一展开就吃掉最左那张小卡。
+- 明确不做（留给后续里程碑）：弃牌堆计数 —— 引擎侧没有「弃牌堆」状态
+  （`GameManager` 只在日志文本里写「弃置 X」），要做必须先让它记一笔；座位/牌权分布
+  仍由 `InfoLabel` 的玩家链承担，不另画座位环。
+- 回归：`tests/verify_table_area.gd`（77 条）+ `verify_layout.gd` 增设牌桌框相关 11 条。
+
 ### 教程引导文本布局
 
 `TutorialLabel` 显示 `TutorialController.get_tutorial_display()`，即
@@ -947,16 +980,22 @@ Godot 的 `CanvasItem` 排序是 **`z_index` 优先于树顺序**。`GamePage` �
 
 | 节点 | rect（视口 1152×648） | 说明 |
 |---|---|---|
-| `TutorialLabel` | (620, 186) 505×98 | 桌面小卡槽右侧 |
-| 桌面小卡槽 | (20, 186) 580×90 | `_update_table_label()` 动态生成 72×90 小卡 |
-| `LogLabel` | (824, 300) 312×300 | 右下日志 |
+| `TutorialLabel` | (620, 186) 505×98 | 牌桌框上方，横向 620..1125 |
+| 牌桌框 `TableFrame` | (324, 290) 548×136 | M1：`Layout.table_frame()`，桌面底色 + 「桌面」标题 + 牌库堆 |
+| 牌桌框内出牌槽 | (334, 324) 472×90 | `Layout.table_slot_area()` —— `_update_table_label()` 的 72×90 小卡落在这里 |
+| 日志抽屉 `LogPanel` | (44, 374) 268×92（展开最高到 186） | T0 起在左下角，向上生长 |
 
 - **历史 bug**：原位置 `(225,185) 900×40` 与桌面小卡槽 `(20,186) 580×90` 完全叠在一起
   —— 桌面一开始出牌，小卡就压掉引导文本第一行（表现为文字被"打洞"）；40px 高度也只
   容得下 2 行，「引导 2 行 + ✓ 成功提示 1 行」必然溢出。日志区当时在 `(824,100)`，
   也与教程文本右半边重叠。
-- **约束**：教程文本改动位置时必须复算「桌面小卡槽（小卡最多 8 张，横向 20..600）」
-  与「日志区」，且高度 ≥ 96px。
+- **约束**：教程文本改动位置时必须复算「牌桌框 / 出牌槽（`Layout.table_frame()` /
+  `table_slot_area()`）」与「日志抽屉」，且高度 ≥ 96px；`Layout.band_violations()` 与
+  `verify_table_area` 会拦住「牌桌框往上长到教程文本上」这类改动。
+- **T0/M1 之后**：小卡槽从写死的 `(20,186) 580×90` 搬进了牌桌框（`(334,324) 472×90`），
+  「小卡压教程文本」这条老 bug 从几何上消失（教程文本 186..284、牌桌框从 290 起）；
+  小卡也不再落进日志抽屉的展开区（抽屉右沿 312 < 框左 324）—— 旧槽位
+  `(20,186) 580×90` 与抽屉 `(44,186) 268×280` 是**真的重叠**，抽屉一展开就吃掉最左那张牌。
 - 回归测试：`verify_hand_layout.gd → _test_tutorial_layout()` 断言教程文本与桌面小卡槽 /
   日志区 / InfoLabel / HandLabel / HandContainer / CardInfoLabel 均不相交，宽高足够 4 行。
 

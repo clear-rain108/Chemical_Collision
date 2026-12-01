@@ -172,6 +172,28 @@ func _test_scene_nodes() -> void:
 				"状态栏文字右 %.0f 不压按钮簇左 %.0f"
 					% [status_lbl.position.x + status_lbl.size.x, cluster.position.x])
 
+	# 牌桌框（M1）：框 / 标题 / 牌库堆三块都按 Layout 摆，不留第二处真源
+	var frame: Control = scene.table_frame
+	_check(frame != null and is_instance_valid(frame), "牌桌框 TableFrame 已建")
+	if frame != null and is_instance_valid(frame):
+		_check(_rect(frame) == LayoutScript.table_frame(),
+			"TableFrame = Layout.table_frame() %s（实际 %s）"
+				% [str(LayoutScript.table_frame()), str(_rect(frame))])
+		var origin: Vector2 = frame.position
+		var title: Control = scene.table_title_label
+		if title != null and is_instance_valid(title):
+			_check(Rect2(origin + title.position, title.size) == LayoutScript.table_title_rect(),
+				"TableTitleLabel = Layout.table_title_rect() %s（实际 %s）"
+					% [str(LayoutScript.table_title_rect()),
+						str(Rect2(origin + title.position, title.size))])
+		var pile: Control = scene.deck_pile
+		if pile != null and is_instance_valid(pile):
+			_check(Rect2(origin + pile.position, pile.size) == LayoutScript.deck_pile_rect(),
+				"DeckPile = Layout.deck_pile_rect() %s（实际 %s）"
+					% [str(LayoutScript.deck_pile_rect()), str(Rect2(origin + pile.position, pile.size))])
+		_check(LayoutScript.board_band().encloses(_rect(frame)),
+			"牌桌框整体落在牌桌带 %s 内" % str(LayoutScript.board_band()))
+
 
 # ---------------- 4. 关键区块两两不相交 ----------------
 func _test_no_overlap() -> void:
@@ -179,7 +201,9 @@ func _test_no_overlap() -> void:
 	if gp == null:
 		return
 	var named := {}
-	for n in ["HandContainer", "CardInfoLabel", "ActionPanel", "LogLabel", "HandLabel", "TutorialLabel"]:
+	# TableFrame（M1）也一起参与两两不相交：它是牌桌区的底色块，谁压到它上面都说明有东西落错带
+	for n in ["HandContainer", "CardInfoLabel", "ActionPanel", "LogLabel", "HandLabel",
+			"TutorialLabel", "TableFrame"]:
 		var c: Control = gp.get_node_or_null(n)
 		if c != null and c.visible:
 			named[n] = _rect(c)
@@ -203,6 +227,17 @@ func _test_no_overlap() -> void:
 			LayoutScript.LOG_W, LayoutScript.LOG_BOTTOM - LayoutScript.LOG_TOP_MIN)
 	_check(not drawer.intersects(LayoutScript.hand_band()), "日志抽屉最高形态不压手牌带")
 	_check(not drawer.intersects(LayoutScript.hint_strip()), "日志抽屉与提示条横向让开")
+
+	# 牌桌框（M1）：四邻都让开，框内三块互不相交
+	var table_rect: Rect2 = LayoutScript.table_frame()
+	_check(not table_rect.intersects(drawer), "牌桌框不与日志抽屉最高形态相交")
+	_check(not table_rect.intersects(LayoutScript.hint_strip()), "牌桌框不压提示条")
+	_check(not table_rect.intersects(tallest), "牌桌框不压操作面板列最高形态")
+	_check(not table_rect.intersects(LayoutScript.tutorial_band()), "牌桌框不压教程文本带")
+	_check(not LayoutScript.table_slot_area().intersects(LayoutScript.deck_pile_rect()),
+		"出牌槽与牌库堆不相交")
+	_check(table_rect.encloses(LayoutScript.table_slot_area()), "出牌槽在牌桌框内")
+	_check(table_rect.encloses(LayoutScript.deck_pile_rect()), "牌库堆在牌桌框内")
 
 	# 抽屉是个覆盖层（浮在牌桌左下的空白区上），但四邻必须让开：
 	# 手牌带（含「我的手牌:」小标题）/ 提示条 / 操作面板列

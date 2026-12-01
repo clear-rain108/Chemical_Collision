@@ -12,7 +12,9 @@
 # 目标稿见 layout-mock/游玩页布局_目标_v7.png：
 #
 #   y   0 .. 60    状态栏      （左：牌权/桌面文案；右：提示/帮助/退出 工具按钮）
-#   y  62 .. 470   牌桌区      （玩家链 / 桌面大标题 / 迷你卡 / 教程文本）
+#   y  62 .. 470   牌桌区      （玩家链 / 桌面大标题 / 牌桌框 / 教程文本）
+#   y 186 .. 284   教程文本    （TutorialLabel，牌桌框之上）
+#   y 290 .. 426   牌桌框      （标题 + 出牌槽 + 牌库堆；左让抽屉、右让操作面板列）
 #   y 430 .. 470   提示条      （CardInfoLabel，牌桌底部居中）
 #   y 186 .. 466   日志抽屉    （左下角，向上生长：标题条 + 正文）
 #   y 466 .. 490   手牌小标题  （「我的手牌:」，抽屉下沿让开这 24px）
@@ -62,6 +64,38 @@ const HAND_LABEL_TOP := 466.0
 const HAND_LABEL_W := 184.0
 const HAND_LABEL_H := 24.0
 
+# ---- 牌桌框（牌桌区里的那块「桌面」：标题 + 出牌槽 + 牌库堆）----
+# 四条边各自被一件事钉住，改之前先看邻居：
+#   上 290 —— 教程文本带 186..284 之下（TutorialLabel 的横向 620..1125 与牌桌框有交叠，
+#             只是纵向让开；牌桌框再往上长就会顶到引导文字）；
+#   下 426 —— 提示条（CardInfoLabel）顶 430 之上；
+#   左 324 —— 日志抽屉右沿 312 之外（抽屉能长到 y=186，所以左边这一条必须是它的）；
+#   右 872 —— 操作面板列左沿 890 之外（11 颗价态按钮撑到最高也只到 y=300，但列左沿不动）。
+# 框里一屏放得下的东西：标题行 23（13 号字 Label 的最小高）+ 1 间距 + 90 高的小卡行 + 12 下留白 = 136。
+const TABLE_LEFT := 324.0
+const TABLE_RIGHT := 872.0
+const TABLE_TOP := 290.0
+const TABLE_BOTTOM := 426.0
+const TABLE_W := TABLE_RIGHT - TABLE_LEFT     # 548
+const TABLE_H := TABLE_BOTTOM - TABLE_TOP     # 136
+const TABLE_PAD := 10.0                       # 框内四周留白
+const TABLE_TITLE_H := 23.0                   # 「桌面」小标题行（13 号字的 Label 最小高就是 23）
+const TABLE_TITLE_GAP := 1.0                  # 标题行与小卡行之间的间距（行高已含字面留白）
+const TABLE_PILE_W := 44.0                    # 牌库堆（卡背 + 剩余张数，数字压在卡背上）
+const TABLE_PILE_H := 60.0
+const TABLE_PILE_GAP := 12.0                  # 牌库堆与出牌槽之间
+
+# ---- 桌面小卡（尺寸与 SidePanels._build_mini_card_button 的 custom_minimum_size 同源）----
+const MINI_W := 72.0
+const MINI_H := 90.0
+const MINI_STEP_MAX := 80.0                   # 牌少时的最大间距（再多就压着叠）
+
+# ---- 教程文本带（Main.tscn 的 TutorialLabel；牌桌框必须在它下面）----
+const TUTORIAL_LEFT := 620.0
+const TUTORIAL_TOP := 186.0
+const TUTORIAL_W := 505.0
+const TUTORIAL_H := 98.0
+
 # ---- 日志抽屉（左下角，底板 / 标题条 / 正文同一原点）----
 const LOG_LEFT := 44.0
 const LOG_RIGHT := 312.0
@@ -90,6 +124,65 @@ static func hint_strip() -> Rect2:
 
 static func hand_label_band() -> Rect2:
 	return Rect2(HAND_LEFT, HAND_LABEL_TOP, HAND_LABEL_W, HAND_LABEL_H)
+
+
+# ---------------- 牌桌框内部（M1）----------------
+
+static func table_frame() -> Rect2:
+	return Rect2(TABLE_LEFT, TABLE_TOP, TABLE_W, TABLE_H)
+
+
+# 「桌面」小标题：框内左上角，宽度留给 4 个汉字 + 抖动余量
+static func table_title_rect() -> Rect2:
+	return Rect2(TABLE_LEFT + TABLE_PAD, TABLE_TOP + TABLE_PAD, 300.0, TABLE_TITLE_H)
+
+
+# 小卡行的纵向位置（标题行下面一行，行高 = 小卡高）
+static func table_row_top() -> float:
+	return TABLE_TOP + TABLE_PAD + TABLE_TITLE_H + TABLE_TITLE_GAP
+
+
+# 出牌槽可用区：框内，右端先给牌库堆让出 PILE_W + PILE_GAP
+static func table_slot_area() -> Rect2:
+	return Rect2(
+		TABLE_LEFT + TABLE_PAD,
+		table_row_top(),
+		TABLE_W - TABLE_PAD * 2.0 - TABLE_PILE_W - TABLE_PILE_GAP,
+		MINI_H)
+
+
+# 牌库堆：框内右端，纵向与小卡行居中对齐
+static func deck_pile_rect() -> Rect2:
+	return Rect2(
+		TABLE_RIGHT - TABLE_PAD - TABLE_PILE_W,
+		table_row_top() + (MINI_H - TABLE_PILE_H) * 0.5,
+		TABLE_PILE_W,
+		TABLE_PILE_H)
+
+
+static func tutorial_band() -> Rect2:
+	return Rect2(TUTORIAL_LEFT, TUTORIAL_TOP, TUTORIAL_W, TUTORIAL_H)
+
+
+# 一行的间距：牌少时用 MINI_STEP_MAX，牌多时压缩到刚好排满可用区
+static func table_slot_step(n: int) -> float:
+	if n <= 1:
+		return 0.0
+	return minf(MINI_STEP_MAX, (table_slot_area().size.x - MINI_W) / float(n - 1))
+
+
+# 出牌槽：n 张牌在可用区内水平居中，返回每张卡的矩形（顺序即左 → 右）
+static func table_slot_rects(n: int) -> Array:
+	var out: Array = []
+	if n <= 0:
+		return out
+	var area := table_slot_area()
+	var step := table_slot_step(n)
+	var row_w: float = MINI_W + step * float(n - 1)
+	var x0: float = area.position.x + maxf(0.0, (area.size.x - row_w) * 0.5)
+	for i in range(n):
+		out.append(Rect2(x0 + step * float(i), area.position.y, MINI_W, MINI_H))
+	return out
 
 
 # 操作面板列：下沿固定 ACTION_BOTTOM，向上生长（行数由内容决定）
@@ -147,4 +240,31 @@ static func band_violations() -> Array:
 		out.append("日志抽屉下沿 %.0f 盖住手牌小标题顶 %.0f" % [LOG_BOTTOM, hlb.position.y])
 	if ACTION_RIGHT > CANVAS_W:
 		out.append("操作面板列右 %.0f 出画布 %.0f" % [ACTION_RIGHT, CANVAS_W])
+	# ---- 牌桌框（M1）：框自身在牌桌带里，且四邻都让开 ----
+	var table := table_frame()
+	if not board.encloses(table):
+		out.append("牌桌框 %s 不在牌桌带 %s 内" % [str(table), str(board)])
+	if TABLE_LEFT < LOG_LEFT + LOG_W:
+		out.append("牌桌框左 %.0f 压到日志抽屉右 %.0f" % [TABLE_LEFT, LOG_LEFT + LOG_W])
+	if TABLE_RIGHT > ACTION_LEFT:
+		out.append("牌桌框右 %.0f 压到操作面板列左 %.0f" % [TABLE_RIGHT, ACTION_LEFT])
+	if TABLE_BOTTOM > HINT_BOTTOM - HINT_H:
+		out.append("牌桌框底 %.0f 压到提示条顶 %.0f" % [TABLE_BOTTOM, HINT_BOTTOM - HINT_H])
+	if TABLE_TOP < tutorial_band().end.y:
+		out.append("牌桌框顶 %.0f 顶到教程文本底 %.0f"
+			% [TABLE_TOP, tutorial_band().end.y])
+	# 框内三块：标题 / 出牌槽 / 牌库堆 —— 都在框内且互不相交
+	var title := table_title_rect()
+	var slots := table_slot_area()
+	var pile := deck_pile_rect()
+	for pair in [["标题", title], ["出牌槽", slots], ["牌库堆", pile]]:
+		if not table.encloses(pair[1]):
+			out.append("%s %s 出了牌桌框 %s" % [pair[0], str(pair[1]), str(table)])
+	if title.end.y > slots.position.y:
+		out.append("牌桌标题底 %.0f 压到出牌槽顶 %.0f" % [title.end.y, slots.position.y])
+	if slots.end.y > table.end.y - TABLE_PAD + 0.01:
+		out.append("出牌槽底 %.0f 超出框内下留白（框底 %.0f 留 %.0f）"
+			% [slots.end.y, table.end.y, TABLE_PAD])
+	if slots.end.x > pile.position.x:
+		out.append("出牌槽右 %.0f 压到牌库堆左 %.0f" % [slots.end.x, pile.position.x])
 	return out

@@ -21,6 +21,7 @@ func _init(ui) -> void:
 # -------- 视觉规范工厂：卡牌 / 面板 / 按钮 / toast 的唯一样式来源 --------
 # kind: card / card_selected / card_hover / card_hover_selected
 #       mini_card / mini_card_hover / button / tab_on / tab_off
+#       table_frame / deck_pile（M1 牌桌框 + 牌库堆）
 #       toast_warning / toast_info
 #
 # 两个入口，`match` 只有一份（数值仍只有一处真源）：
@@ -84,6 +85,13 @@ func _build_style(kind: String) -> StyleBoxFlat:
 			sb.border_width_bottom = 1
 			sb.content_margin_left = _ui.LOG_TEXT_PAD
 			sb.content_margin_right = 8
+		"table_frame":
+			# 牌桌：极浅的青灰桌面 + 中性描边，无阴影（它是一块「桌面」，不是浮起来的卡片）。
+			# 半透明是为了压在浅蓝背景上不显突兀，同时让下层背景还透一点。
+			_style_base(sb, Color(0.93, 0.97, 0.95, 0.9), _ui.BORDER_NEUTRAL, _ui.BORDER_W, _ui.PANEL_RADIUS, false)
+		"deck_pile":
+			# 牌库堆（卡背）：与按钮同色系但描边更亮，和「一张扣着的牌」对得上；剩余张数用白字压中间。
+			_style_base(sb, Color(0.173, 0.243, 0.314, 1.0), Color(0.4, 0.55, 0.7, 1.0), _ui.BORDER_W_ACTIVE, _ui.CARD_RADIUS, true)
 		"valence_chip":
 			# 卡面价态圆底：极浅暖底，把 12~15px 的红色价态文字从白卡面上托起来
 			_style_base(sb, Color(0.98, 0.93, 0.93, 1.0), Color(0, 0, 0, 0), 0, _ui.CHIP_RADIUS, false)
