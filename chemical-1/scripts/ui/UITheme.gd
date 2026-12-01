@@ -25,7 +25,7 @@ func _init(ui) -> void:
 # -------- 视觉规范工厂：卡牌 / 面板 / 按钮 / toast 的唯一样式来源 --------
 # kind: card / card_selected / card_hover / card_hover_selected
 #       mini_card / mini_card_hover / button / tab_on / tab_off
-#       table_frame / deck_pile（M1 牌桌框 + 牌库堆）
+#       table_frame / deck_pile（§1 桌面底板 + 牌库堆）
 #       seat_card / seat_card_active / seat_avatar / seat_avatar_active /
 #       seat_card_back / seat_badge_* / seat_active_dot（M3 §2 席位卡）
 #       mode_strip（§11 模式 / 补充规则窄条）
@@ -93,9 +93,12 @@ func _build_style(kind: String) -> StyleBoxFlat:
 			sb.content_margin_left = _ui.LOG_TEXT_PAD
 			sb.content_margin_right = 8
 		"table_frame":
-			# 牌桌：极浅的青灰桌面 + 中性描边，无阴影（它是一块「桌面」，不是浮起来的卡片）。
-			# 半透明是为了压在浅蓝背景上不显突兀，同时让下层背景还透一点。
-			_style_base(sb, Color(0.93, 0.97, 0.95, 0.9), _ui.BORDER_NEUTRAL, _ui.BORDER_W, _ui.PANEL_RADIUS, false)
+			# 桌面底板（§1）：一整张浅白桌子 #F4F8FD，圆角 18 + 细描边 #B8C6D6、无阴影 ——
+			# 它现在是「整张桌子」（16..1136 × 68..466），席位卡 / 日志抽屉 / 操作按钮
+			# 全部浮在它上面；有阴影会像一块贴上去的卡片，反而弱化「桌面」的观感。
+			# 内层虚线框与周期表网格由 ui/TableInner.gd 画（不占 kind）。
+			_style_base(sb, Color(0.957, 0.973, 0.992, 0.97), Color(0.722, 0.776, 0.839, 1.0),
+				_ui.BORDER_W, 18, false)
 		"deck_pile":
 			# 牌库堆（卡背）：与按钮同色系但描边更亮，和「一张扣着的牌」对得上；剩余张数用白字压中间。
 			_style_base(sb, Color(0.173, 0.243, 0.314, 1.0), Color(0.4, 0.55, 0.7, 1.0), _ui.BORDER_W_ACTIVE, _ui.CARD_RADIUS, true)

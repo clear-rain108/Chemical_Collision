@@ -1,14 +1,15 @@
 # ============================================================
 # tests/verify_table_area.gd
-# 牌桌区（M1）回归锁：牌桌框 / 标题 / 出牌槽 / 牌库堆
+# 牌桌区（M1 → §1）回归锁：桌面底板 / 内层虚线 + 网格 / 标题 / 出牌槽 / 牌库堆
 #
-#   1) 牌桌框是 GamePage 的第 1 个子节点（背景之后、所有静态文字之前）——
+#   1) 桌面底板是 GamePage 的第 1 个子节点（背景之后、所有静态文字之前）——
 #      挂错位置就会盖住教程文本或状态栏，纯几何断言查不出来（M0 踩过的坑）
-#   2) 框的四种邻居都让开：日志抽屉最高形态 / 提示条 / 操作面板列 / 教程文本带
-#   3) 框内三块（标题 / 出牌槽 / 牌库堆）互不相交，且全在框里
-#   4) 出牌槽纯函数：单张居中、多张压缩、顺序从左到右、不出可用区
-#   5) 桌面小卡的实际位置 == Layout.table_slot_rects()（写死的旧槽位已删除）
-#   6) 牌库堆数字跟着 db.get_remaining_count() 走（抽空 → 压暗到 0.45 透明度）
+#   2) 底板铺满牌桌带：托住日志抽屉 / 提示条 / 教程文本带，又不越过手牌带与状态栏
+#   3) 底板内层虚线框比板小一圈、周期表网格 7 条竖线等距（§1 新增）
+#   4) 板内四块（标题 / 出牌槽 / 牌库堆 / 内层虚线框）互不相交，且全在板里
+#   5) 出牌槽纯函数：单张居中、多张压缩、顺序从左到右、不出可用区
+#   6) 桌面小卡的实际位置 == Layout.table_slot_rects()（写死的旧槽位已删除）
+#   7) 牌库堆数字跟着 db.get_remaining_count() 走（抽空 → 压暗到 0.45 透明度）
 #
 # 运行：godot --headless --path . --script tests/verify_table_area.gd
 # ============================================================
@@ -90,6 +91,17 @@ func _test_frame_rect() -> void:
 	scene.call("_build_table_decor")
 	_check(gp.get_child_count() == before, "重复 _build_table_decor() 不重复建节点")
 
+	# §1 视觉：圆角 18 / 描边 1px / 无阴影 —— 它是一整张「桌子」，不是浮起来的卡片
+	var sb = frame.get_theme_stylebox("panel")
+	_check(sb is StyleBoxFlat, "底板使用 StyleBoxFlat（实际 %s）" % str(sb))
+	if sb is StyleBoxFlat:
+		_check(sb.corner_radius_top_left == LayoutScript.TABLE_RADIUS,
+			"底板圆角 %d（实际 %d）" % [LayoutScript.TABLE_RADIUS, sb.corner_radius_top_left])
+		_check(sb.border_width_left == 1 and sb.border_width_top == 1,
+			"底板描边 1px（实际 %d/%d）" % [sb.border_width_left, sb.border_width_top])
+		_check(sb.shadow_size == 0, "底板无阴影（实际 shadow_size=%d）" % sb.shadow_size)
+		_check(sb.bg_color.a > 0.9, "底板接近不透明（alpha %.2f）" % sb.bg_color.a)
+
 
 
 # ---------------- 2. 树序：框必须在所有静态文字之前 ----------------
@@ -115,23 +127,38 @@ func _test_draw_order() -> void:
 	_check(cl != null and cl.get_index() > idx, "ContentLayer（小卡所在层）画在牌桌框之上")
 
 
-# ---------------- 3. 四邻让开 ----------------
+# ---------------- 3. 底板托住桌内各块（§1）----------------
+# M1 时代这里是「框的四邻都让开」；§1 起底板铺满牌桌带，席位卡 / 教程文本 / 日志抽屉 /
+# 操作按钮全部浮在它上面 —— 相交才是对的，谁盖谁由树序决定（见 _test_draw_order）。
 func _test_neighbors() -> void:
 	var frame_rect: Rect2 = LayoutScript.table_frame()
 	var drawer := Rect2(LayoutScript.LOG_LEFT, LayoutScript.LOG_TOP_MIN,
 		LayoutScript.LOG_W, LayoutScript.LOG_BOTTOM - LayoutScript.LOG_TOP_MIN)
-	_check(not frame_rect.intersects(drawer),
-		"牌桌框不与日志抽屉最高形态相交（%s vs %s）" % [str(frame_rect), str(drawer)])
-	_check(not frame_rect.intersects(LayoutScript.hint_strip()),
-		"牌桌框不压提示条 %s" % str(LayoutScript.hint_strip()))
+	_check(frame_rect.encloses(drawer),
+		"桌面底板包住日志抽屉最高形态（%s ⊇ %s）" % [str(frame_rect), str(drawer)])
+	_check(frame_rect.encloses(LayoutScript.hint_strip()),
+		"桌面底板包住提示条 %s" % str(LayoutScript.hint_strip()))
+	_check(frame_rect.encloses(LayoutScript.tutorial_band()),
+		"桌面底板包住教程文本带 %s" % str(LayoutScript.tutorial_band()))
 	var tallest := Rect2(LayoutScript.ACTION_LEFT, LayoutScript.ACTION_TOP_MIN,
 		LayoutScript.ACTION_W, LayoutScript.ACTION_BOTTOM - LayoutScript.ACTION_TOP_MIN)
-	_check(not frame_rect.intersects(tallest),
-		"牌桌框不压操作面板列最高形态 %s" % str(tallest))
-	_check(not frame_rect.intersects(LayoutScript.tutorial_band()),
-		"牌桌框不压教程文本带 %s" % str(LayoutScript.tutorial_band()))
-	_check(frame_rect.end.x <= LayoutScript.ACTION_LEFT,
-		"牌桌框右 %.0f ≤ 操作面板列左 %.0f" % [frame_rect.end.x, LayoutScript.ACTION_LEFT])
+	_check(frame_rect.intersects(tallest),
+		"操作面板列压在底板右下角上（§1 的预期重叠，不是缺陷）")
+	_check(tallest.end.y > frame_rect.end.y,
+		"操作面板列比底板更长（下沿 %.0f > 板底 %.0f）→ 必须画在底板之上"
+			% [tallest.end.y, frame_rect.end.y])
+	_check(frame_rect.end.x > LayoutScript.ACTION_LEFT,
+		"底板右沿 %.0f 越过操作面板列左 %.0f（整张桌子铺满）"
+			% [frame_rect.end.x, LayoutScript.ACTION_LEFT])
+	# 三条硬边界：不许压手牌带 / 不许越过「我的手牌:」/ 不许顶到状态栏
+	_check(not frame_rect.intersects(LayoutScript.hand_band()), "桌面底板不压手牌带")
+	_check(frame_rect.end.y <= LayoutScript.HAND_LABEL_TOP + 0.01,
+		"桌面底板底 %.0f ≤ 「我的手牌:」顶 %.0f"
+			% [frame_rect.end.y, LayoutScript.HAND_LABEL_TOP])
+	_check(frame_rect.position.y > LayoutScript.STATUS_H,
+		"桌面底板顶 %.0f 在状态栏底 %.0f 之下"
+			% [frame_rect.position.y, LayoutScript.STATUS_H])
+
 
 
 # ---------------- 4. 框内三块 ----------------
@@ -165,6 +192,31 @@ func _test_inner_parts() -> void:
 	if cnt != null and is_instance_valid(cnt) and pile != null:
 		_check(cnt.get_parent() == pile, "剩余张数是卡背的子节点（位置随卡背）")
 	_check(cnt.size == pile.size, "剩余张数铺满卡背（%s）" % str(cnt.size))
+	# 内层虚线框（§1）：底板的子节点，坐标相对底板，比板小一圈；不吃点击
+	var inner_node: Control = frame.get_node_or_null("TableInner")
+	_check(inner_node != null, "内层虚线框 TableInner 已建")
+	if inner_node != null:
+		_check(inner_node.get_parent() == frame, "内层虚线框是底板的子节点（坐标相对底板）")
+		_check(_inner_rect(inner_node) == LayoutScript.table_inner(),
+			"内层虚线框落在 Layout.table_inner() %s（实际 %s）"
+				% [str(LayoutScript.table_inner()), str(_inner_rect(inner_node))])
+		_check(inner_node.mouse_filter == Control.MOUSE_FILTER_IGNORE, "内层虚线框不吃点击")
+		_check(frame_rect.encloses(_inner_rect(inner_node)), "内层虚线框在底板里")
+	# 周期表网格：7 条等距竖线，全部落在内框内（多一条少一条都是画歪）
+	var gx: Array = LayoutScript.table_grid_x()
+	_check(gx.size() == LayoutScript.TABLE_GRID_COLS - 1,
+		"周期表网格 %d 条竖线（8 列 - 1）" % gx.size())
+	var step: float = LayoutScript.table_inner().size.x / float(LayoutScript.TABLE_GRID_COLS)
+	var even := true
+	var inside := true
+	for i in range(gx.size()):
+		if absf(float(gx[i]) - (LayoutScript.table_inner().position.x + step * float(i + 1))) > 0.01:
+			even = false
+		if float(gx[i]) <= LayoutScript.table_inner().position.x \
+				or float(gx[i]) >= LayoutScript.table_inner().end.x:
+			inside = false
+	_check(even, "网格竖线等距（步距 %.2f）" % step)
+	_check(inside, "网格竖线都落在内框里")
 
 
 # ---------------- 5. 出牌槽纯函数 ----------------

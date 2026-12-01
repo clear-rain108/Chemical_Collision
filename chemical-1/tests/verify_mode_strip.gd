@@ -6,7 +6,7 @@
 # 【补充规则】四项）没了落点 —— 状态栏只给模式名，规则开关开了也看不见。
 # 新增的是右栏 824..1136 × 186..222 的一条常驻窄条（36 高，12 号字两行）。
 #
-#   1) 几何：在牌桌带里，上让警告 toast（底 178）、下让牌桌框（顶 290）
+#   1) 几何：在牌桌带里、坐在桌面底板上，上让警告 toast（底 178）、下让中央内容（顶 290）
 #      与操作面板列（顶下限 300），左沿与席位卡带右沿同一条竖线
 #   2) 与教程文本带**确实相交** —— 所以教程局必须隐藏窄条（下面单独测互斥）
 #   3) 节点：Panel + Label 都在 ContentLayer（不是 Overlay / Toast 层），不吃点击
@@ -70,8 +70,11 @@ func _test_geometry() -> void:
 	_check(LayoutScript.board_band().encloses(r), "窄条在牌桌带 62..470 内（%s）" % str(r))
 	_check(r.position.y > LayoutScript.WARNING_TOAST_BOTTOM,
 		"窄条顶 %.0f 让开警告 toast 底 %.0f" % [r.position.y, LayoutScript.WARNING_TOAST_BOTTOM])
-	_check(r.end.y < LayoutScript.table_frame().position.y,
-		"窄条底 %.0f 让开牌桌框顶 %.0f" % [r.end.y, LayoutScript.table_frame().position.y])
+	_check(LayoutScript.table_frame().encloses(r),
+		"窄条落在桌面底板 %s 里（§1 起底板铺满牌桌带，窄条浮在板上）"
+			% str(LayoutScript.table_frame()))
+	_check(r.end.y < LayoutScript.TABLE_CONTENT_TOP,
+		"窄条底 %.0f 让开中央内容顶 %.0f" % [r.end.y, LayoutScript.TABLE_CONTENT_TOP])
 	_check(r.end.y < LayoutScript.ACTION_TOP_MIN,
 		"窄条底 %.0f 远在操作面板列顶下限 %.0f 之上" % [r.end.y, LayoutScript.ACTION_TOP_MIN])
 	_check(_approx(r.position.x, LayoutScript.SEAT_BAND_RIGHT),

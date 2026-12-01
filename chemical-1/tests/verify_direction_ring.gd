@@ -2,8 +2,8 @@
 # tests/verify_direction_ring.gd
 # 出牌方向环（§7）回归锁
 #
-#   1) 几何自洽：环在牌桌带里、与牌桌框同心、四邻（日志抽屉 / 操作面板 / 提示条）让开，
-#      两个极点（箭头所在处）停在牌桌框顶之上 —— 否则箭头会被框底色盖掉
+#   1) 几何自洽：环在桌面底板里，左右由「抽屉右沿 + 18 / 操作列左 - 24」钉死，
+#      两个极点（箭头所在处）夹在席位带底与提示条顶之间（§1 底板铺满后不再与板同心）
 #   2) 参数化：ring_point / ring_tangent 的角度语义（0° 正右、90° 正下；deg 增大 = 顺时针）
 #   3) 箭头：顺时针时右极点朝下、左极点朝上；逆时针整支反转
 #   4) 节点：DirectionRing 是 GamePage 的子节点、不吃点击、树序在牌桌框之上 / ContentLayer 之下
@@ -60,24 +60,27 @@ func _run():
 func _test_geometry() -> void:
 	var ring: Rect2 = LayoutScript.ring_rect()
 	var band: Rect2 = LayoutScript.board_band()
-	_check(band.encloses(ring), "方向环 %s 落在牌桌带 %s 内" % [str(ring), str(band)])
-	_check(_approx(ring.get_center().x, LayoutScript.table_frame().get_center().x),
-		"方向环与牌桌框同心（%.1f vs %.1f）"
-			% [ring.get_center().x, LayoutScript.table_frame().get_center().x])
-	_check(ring.position.x >= LayoutScript.LOG_LEFT + LayoutScript.LOG_W,
-		"方向环左 %.0f 在日志抽屉右 %.0f 之外"
-			% [ring.position.x, LayoutScript.LOG_LEFT + LayoutScript.LOG_W])
-	_check(ring.end.x <= LayoutScript.ACTION_LEFT,
-		"方向环右 %.0f 不压操作面板列左 %.0f" % [ring.end.x, LayoutScript.ACTION_LEFT])
-	_check(ring.end.y <= LayoutScript.HINT_BOTTOM - LayoutScript.HINT_H,
-		"方向环底 %.0f 不压提示条顶 %.0f"
-			% [ring.end.y, LayoutScript.HINT_BOTTOM - LayoutScript.HINT_H])
-	# 箭头所在的上下两个极点：都在牌桌框顶之上
+	# §1 底板铺满后环不再与底板同心（板心 576，环被左抽屉顶到 598）：
+	# 横向由「抽屉右沿 + 18」与「操作列左 - 24」两条边钉死，圆心 / 半径按它反推
+	_check(_approx(ring.position.x, LayoutScript.LOG_LEFT + LayoutScript.LOG_W
+			+ LayoutScript.RING_LEFT_GAP),
+		"方向环左 %.0f = 抽屉右 %.0f + %.0f"
+			% [ring.position.x, LayoutScript.LOG_LEFT + LayoutScript.LOG_W,
+				LayoutScript.RING_LEFT_GAP])
+	_check(_approx(ring.end.x, LayoutScript.ACTION_LEFT - LayoutScript.RING_RIGHT_GAP),
+		"方向环右 %.0f = 操作列左 %.0f - %.0f"
+			% [ring.end.x, LayoutScript.ACTION_LEFT, LayoutScript.RING_RIGHT_GAP])
+	_check(_approx(ring.get_center().x, ring.position.x + LayoutScript.RING_RX),
+		"圆心 x %.1f = 环左 %.1f + rx %.1f（改 rx 必须同步圆心）"
+			% [ring.get_center().x, ring.position.x, LayoutScript.RING_RX])
+	# 箭头所在的左右两个极点：夹在席位卡带底 186 与提示条顶 426 之间
 	for deg in [0.0, 180.0]:
 		var p: Vector2 = LayoutScript.ring_point(deg)
-		_check(p.y <= LayoutScript.TABLE_TOP,
-			"极点(%.0f°) y %.0f 停在牌桌框顶 %.0f 之上（箭头不会被框盖住）"
-				% [deg, p.y, LayoutScript.TABLE_TOP])
+		_check(p.y > LayoutScript.SEAT_BAND_BOTTOM
+				and p.y < LayoutScript.HINT_BOTTOM - LayoutScript.HINT_H,
+			"极点(%.0f°) y %.0f 夹在席位带底 %.0f 与提示条顶 %.0f 之间"
+				% [deg, p.y, LayoutScript.SEAT_BAND_BOTTOM,
+					LayoutScript.HINT_BOTTOM - LayoutScript.HINT_H])
 	var bad: Array = LayoutScript.band_violations()
 	_check(bad.is_empty(), "Layout.band_violations() 为空（%s）"
 		% (" / ".join(bad) if not bad.is_empty() else "无冲突"))

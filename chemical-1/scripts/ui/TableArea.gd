@@ -1,19 +1,23 @@
 # ============================================================
 # scripts/ui/TableArea.gd
-# 顶部状态栏（三行：回合·阶段 / 牌权 / 出牌方向）+ 牌桌框（标题 / 出牌槽 / 牌库堆）+ 桌面迷你卡槽。
+# 顶部状态栏（三行：回合·阶段 / 牌权 / 出牌方向）+ 桌面底板（§1：内层虚线框 / 周期表网格 /
+# 中央内容：标题文案 + 出牌槽 + 牌库堆）+ 桌面迷你卡槽。
 # 状态（status_bar_label / table_label / table_card_buttons / _table_sig）留在 root ——
 # _refresh_ui 编排与 _update_info_label 都要读。
 #
 # 由 tools/move_funcs.gd 从 scripts/GameUI.gd 机械搬运（Slice 3，纯搬运）。
-# M1 起「牌桌框」也归这里（_build_table_decor / _update_table_decor）。
+# M1 起「牌桌框」也归这里（_build_table_decor / _update_table_decor），
+# §1 起它升级成铺满牌桌带的「桌面底板」。
 # 约定：状态与常量留在 root，模块只经 _ui 读写；不缓存判定结果、不复制字段。
 # ============================================================
 extends RefCounted
 
 # 几何唯一真源（无依赖，preload 不成环）
 const LAYOUT = preload("res://scripts/ui/Layout.gd")
+const TableInnerScript = preload("res://scripts/ui/TableInner.gd")
 
 var _ui = null
+var board = null          # TableInner：底板内层虚线框 + 周期表网格（纯绘制）
 
 
 func _init(ui) -> void:
@@ -22,13 +26,14 @@ func _init(ui) -> void:
 
 # -------- 搬运自 scripts/GameUI.gd 第 3185-3214 行 --------
 # ============================================================
-# 八之二·五、牌桌框（M1）：桌面底色 + 「桌面」标题 + 牌库堆
+# 八之二·五、桌面底板（§1）：整张桌子 + 内层虚线框 + 周期表网格 + 牌库堆
 # ============================================================
-# 为什么要插在 GamePage 的第 1 个位置（GameBackground 之后）：
-#   牌桌框是「桌面」，必须压在所有静态文字（InfoLabel / TableLabel / TutorialLabel）
+# 为什么要把底板插在 GamePage 的第 1 个位置（GameBackground 之后）：
+#   底板是「桌面」，必须压在所有静态文字（InfoLabel / TableLabel / TutorialLabel）
 #   与运行时小卡（ContentLayer）之下 —— 挂在 ContentLayer 里就会盖住教程文本，
 #   挂在 GamePage 末尾会盖住状态栏。所以按树序插到背景之后、其余静态节点之前。
 # mouse_filter = IGNORE：它只是一块底色，绝不能吃手牌 / 按钮的点击。
+# 内层虚线框 / 网格是它的子节点（TableInner），几何同样出自 Layout。
 func _build_table_decor() -> void:
 	if _ui.game_page == null or not is_instance_valid(_ui.game_page):
 		return
@@ -45,6 +50,11 @@ func _build_table_decor() -> void:
 	# 背景之后、任何静态文字之前（GameBackground 是 index 0）
 	_ui.game_page.move_child(frame, mini(1, _ui.game_page.get_child_count() - 1))
 	_ui.table_frame = frame
+
+	# 内层虚线框 + 周期表网格（§1）：底板的子节点，坐标相对底板左上角
+	if board == null:
+		board = TableInnerScript.new(_ui)
+	board.build(frame)
 
 	var title_rect: Rect2 = LAYOUT.table_title_rect()
 	var title := Label.new()

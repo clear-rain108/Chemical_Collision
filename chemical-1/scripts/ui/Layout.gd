@@ -12,14 +12,16 @@
 # 目标稿见 layout-mock/游玩页布局_目标_v7.png：
 #
 #   y   0 .. 60    状态栏      （左：回合·阶段 / 牌权；中：出牌方向；右：五格工具按钮）
-#   y  62 .. 470   牌桌区      （玩家链 / 桌面大标题 / 牌桌框 / 方向环 / 教程文本）
-#   y 186 .. 284   教程文本    （TutorialLabel，牌桌框之上）
+#   y  62 .. 470   牌桌区      （桌面底板托住：席位卡 / 教程文本 / 中央内容 / 方向环）
+#   y  68 .. 466   桌面底板    （§1：16..1136 的整张桌子，席位卡 / 抽屉 / 按钮都浮在它上面）
+#   y  82 .. 452   内层虚线框  （底板内缩 14 + 8 列周期表网格，纯装饰、不吃点击）
+#   y 186 .. 284   教程文本    （TutorialLabel，画在底板之上）
 #   y 186 .. 238   模式窄条    （右栏常驻：特殊模式差异 / 补充规则四项；教程局隐藏）
-#   y 290 .. 426   牌桌框      （标题 + 出牌槽 + 牌库堆；左让抽屉、右让操作面板列）
-#   y 430 .. 470   提示条      （CardInfoLabel，牌桌底部居中）
-#   y 186 .. 466   日志抽屉    （左下角，向上生长：标题条 + 正文）
-#   y 466 .. 490   手牌小标题  （「我的手牌:」，抽屉下沿让开这 24px）
-#   y 478 .. 620   操作面板列  （右侧竖列，向上生长：2 列 × N 行）
+#   y 290 .. 404   中央内容    （标题文案 + 出牌槽 + 牌库堆；左让抽屉、右让操作面板列）
+#   y 426 .. 466   提示条      （CardInfoLabel，底板底部居中，下沿与底板齐平）
+#   y 186 .. 466   日志抽屉    （左下角，向上生长：标题条 + 正文；浮在底板上）
+#   y 466 .. 490   手牌小标题  （「我的手牌:」，抽屉下沿 / 底板下沿都让开这 24px）
+#   y 478 .. 620   操作面板列  （右侧竖列，向上生长：2 列 × N 行；压在底板右下角上）
 #   y 490 .. 648   手牌带      （804 宽，牌面 510..644：正中 510..628，两侧按弧形下沉 ≤16；
 #                              上留 20px 悬停余量，悬停那张顶到 490 正好贴住带顶）
 #
@@ -45,10 +47,12 @@ const HAND_RIGHT := 820.0
 const HAND_W := HAND_RIGHT - HAND_LEFT      # 804
 const HAND_H := HAND_BOTTOM - HAND_TOP      # 158（118 牌高 + 20 悬停 + 20 余量）
 
-# ---- 提示条（牌桌底部居中，夹在日志抽屉与操作面板列之间）----
+# ---- 提示条（桌面底板底部居中，夹在日志抽屉与操作面板列之间）----
+# 下沿 466 = 底板下沿 = 日志抽屉下沿 = 「我的手牌:」顶 —— 四条线合一，
+# 底板上再也切不到任何文字（M1 时代它悬在框外，下沿是 470）。
 const HINT_LEFT := 320.0
 const HINT_RIGHT := 848.0
-const HINT_BOTTOM := 470.0
+const HINT_BOTTOM := 466.0
 const HINT_H := 40.0
 
 # ---- 状态栏三行（§9：去重后只剩「回合·阶段 / 牌权 / 出牌方向」）----
@@ -67,13 +71,17 @@ const STATUS_DIR_W := 260.0
 
 # ---- 出牌方向环（§7）----
 # 环是「这张桌子」本身的方向指示：椭圆虚线 + 两个箭头，逆时针时整环变橙。
-# 圆心与牌桌框同中心（x = 598），横向 330..866 比框（324..872）略窄 ——
-# 之所以不包住框，是因为左边 44..312 被日志抽屉占着，环再宽就会被压在抽屉底下。
-# 纵向 190..374：两个极点（箭头所在处，y = 282）都停在框顶 290 之上，
-# 保证箭头永远看得见；下半圈压到框上的部分由 ContentLayer 里的小卡盖住。
-const RING_CENTER := Vector2(598.0, 282.0)
-const RING_RX := 268.0
+# 横向被两条邻居钉死：左沿 = 日志抽屉右沿 312 + 18 = 330，右沿 = 操作面板列左 890 - 24 = 866；
+# 圆心与半径由这两条边反推（rx = (866 - 330) / 2 = 268，cx = 330 + 268 = 598）。
+# §1 底板铺满后圆心不再是「牌桌框中心」（现在是 576）—— 这 536px 空隙才是环唯一的家，
+# 所以环故意偏右 22px；下面的断言按「左右边距」校验，而不是按同心。
+# 纵向 190..374：两个极点（箭头所在处，y = 282）都停在席位卡带底 186 之下，
+# 不会被席位卡压住；下半圈压到桌面上的部分由 ContentLayer 里的小卡盖住。
+const RING_LEFT_GAP := 18.0          # 环左沿与日志抽屉右沿的距离
+const RING_RIGHT_GAP := 24.0         # 环右沿与操作面板列左沿的距离
+const RING_RX := 268.0               # = (ACTION_LEFT - RING_RIGHT_GAP - LOG_RIGHT - RING_LEFT_GAP) / 2
 const RING_RY := 92.0
+const RING_CENTER := Vector2(598.0, 282.0)   # x = LOG_RIGHT + RING_LEFT_GAP + RING_RX
 const RING_ARROW_LEN := 15.0         # 箭头长度（沿切线方向）
 const RING_ARROW_HALF_W := 7.5       # 箭头半宽
 
@@ -143,28 +151,44 @@ const ACTION_BOTTOM := 620.0
 const ACTION_TOP_MIN := 300.0                  # 行数再多也不许顶到牌桌标题
 
 # ---- 手牌小标题（「我的手牌:」）----
-# 夹在牌桌底 470 与手牌带顶 490 之间的空隙里。16 号字的最小高是 23（Label 的最小
-# 尺寸不受 offset 约束），所以这块给 24；日志抽屉下沿因此让到 466 —— 否则展开的
-# 抽屉会盖住标题上沿 4px（底板在树顺序上更靠后，会直接盖上去）。
+# 桌面底板下沿 466 正好压在它的顶边：底板不再往下长，标题就绝不会被板边切到。
+# 16 号字的最小高是 23（Label 的最小尺寸不受 offset 约束），所以这块给 24；
+# 下沿 490 = 手牌带顶。日志抽屉下沿同样是 466（三条线合一）。
 const HAND_LABEL_TOP := 466.0
 const HAND_LABEL_W := 184.0
 const HAND_LABEL_H := 24.0
 
-# ---- 牌桌框（牌桌区里的那块「桌面」：标题 + 出牌槽 + 牌库堆）----
-# 四条边各自被一件事钉住，改之前先看邻居：
-#   上 290 —— 教程文本带 186..284 之下（TutorialLabel 的横向 620..1125 与牌桌框有交叠，
-#             只是纵向让开；牌桌框再往上长就会顶到引导文字）；
-#   下 426 —— 提示条（CardInfoLabel）顶 430 之上；
-#   左 324 —— 日志抽屉右沿 312 之外（抽屉能长到 y=186，所以左边这一条必须是它的）；
-#   右 872 —— 操作面板列左沿 890 之外（11 颗价态按钮撑到最高也只到 y=300，但列左沿不动）。
-# 框里一屏放得下的东西：标题行 23（13 号字 Label 的最小高）+ 1 间距 + 90 高的小卡行 + 12 下留白 = 136。
-const TABLE_LEFT := 324.0
-const TABLE_RIGHT := 872.0
-const TABLE_TOP := 290.0
-const TABLE_BOTTOM := 426.0
-const TABLE_W := TABLE_RIGHT - TABLE_LEFT     # 548
-const TABLE_H := TABLE_BOTTOM - TABLE_TOP     # 136
-const TABLE_PAD := 10.0                       # 框内四周留白
+# ---- 桌面底板（§1：整张桌子，不再是中心一小块）----
+# 四条边各被一件事钉住，改之前先看邻居：
+#   上  68 —— 状态栏底 60 之下 8；
+#   下 466 —— 「我的手牌:」顶 / 日志抽屉下沿（同一条线，底板绝不越过它）；
+#   左  16 —— 与手牌带左沿同一条竖线；
+#   右 1136 —— 与警告 toast / 模式窄条同一条右沿（画布 1152 内缩 16）。
+# 底板是「背景层里的桌面」：席位卡（44..816 × 82..186）/ 日志抽屉（44..312）/
+# 提示条 / 操作面板列都浮在它上面 —— 所以它天生与这些节点相交。
+# band_violations 断言的是「底板托得住它们、而且不越界」，不再是 M1 中心块时代的
+# 「让开它们」；谁画在谁上面由树序决定（TableFrame 是 GamePage 的第 1 个子节点）。
+# 内层虚线框 = 底板内缩 14 → (30,82) 1092×370；内框顶 82 正好与席位卡大卡顶齐平。
+const TABLE_LEFT := 16.0
+const TABLE_RIGHT := 1136.0
+const TABLE_TOP := 68.0
+const TABLE_BOTTOM := 466.0
+const TABLE_W := TABLE_RIGHT - TABLE_LEFT     # 1120
+const TABLE_H := TABLE_BOTTOM - TABLE_TOP     # 398
+const TABLE_RADIUS := 18                      # 底板圆角（比卡牌 8 大一档：它是一整张桌子）
+const TABLE_INSET := 14.0                     # 外框 → 内层虚线框
+const TABLE_GRID_COLS := 8                    # 周期表网格：8 列 → 7 条分隔线
+
+# ---- 中央内容（标题文案 + 出牌槽 + 牌库堆）----
+# 底板的上半段被席位卡带（82..186）和教程文本带（186..284）占着，所以内容只能落在
+# 290..404 这一条；横向左让日志抽屉（右沿 312）、右让操作面板列（左沿 890）：
+#   出牌槽 320..814 —— 小卡行在其中水平居中（中心 567，与底板中心 576 差 9：
+#                      牌库堆在右端吃掉了对称，宁可偏 9px 也不压抽屉）；
+#   牌库堆 826..870 —— 右沿 870 = 操作列左 890 - 20。
+# 内框（30..1122 × 82..452）把整块内容包住，虚线不会穿过卡片。
+const TABLE_CONTENT_LEFT := 320.0              # = LOG_LEFT + LOG_W + 8
+const TABLE_CONTENT_RIGHT := 870.0             # = ACTION_LEFT - 20
+const TABLE_CONTENT_TOP := 290.0               # = 教程文本底 284 + 6
 const TABLE_TITLE_H := 23.0                   # 「桌面」小标题行（13 号字的 Label 最小高就是 23）
 const TABLE_TITLE_GAP := 1.0                  # 标题行与小卡行之间的间距（行高已含字面留白）
 const TABLE_PILE_W := 44.0                    # 牌库堆（卡背 + 剩余张数，数字压在卡背上）
@@ -186,7 +210,7 @@ const TUTORIAL_H := 98.0
 # InfoLabel 从 §2 起整块隐藏，它最后两行就此悬空：
 #   · 【特殊模式】差异摘要（「无冷却 + 溢出免疫关闭」）—— 状态栏只给模式名，不给差异；
 #   · 【补充规则】四项 —— 开了也看不见，只能回开局页 / 帮助页翻。
-# 右栏 824..1136 在警告 toast（62..178）与牌桌框（顶 290）之间正好空着，放一条常驻窄条：
+# 右栏 824..1136 在警告 toast（62..178）与中央内容（顶 290）之间正好空着，放一条常驻窄条：
 #   上 186 —— 警告 toast 底 178 之下 8px；
 #   左 824 —— 与席位卡带右沿 / 警告 toast 左沿同一条竖线；
 #   右 1136 —— 画布 1152 内缩 16（与 toast 同右沿）；
@@ -377,47 +401,72 @@ static func seat_metrics(r: Rect2) -> Dictionary:
 	}
 
 
-# ---------------- 牌桌框内部（M1）----------------
+# ---------------- 桌面底板内部（§1）----------------
 
 static func table_frame() -> Rect2:
 	return Rect2(TABLE_LEFT, TABLE_TOP, TABLE_W, TABLE_H)
 
 
-# 「桌面」小标题：框内左上角，宽度留给 4 个汉字 + 抖动余量
+# 内层虚线框：底板内缩 TABLE_INSET（纯装饰，由 ui/TableInner.gd 绘制）
+static func table_inner() -> Rect2:
+	return Rect2(TABLE_LEFT + TABLE_INSET, TABLE_TOP + TABLE_INSET,
+		TABLE_W - TABLE_INSET * 2.0, TABLE_H - TABLE_INSET * 2.0)
+
+
+# 周期表网格：内框 8 等分的 7 条竖线（x 坐标，自上到下贯穿内框）。
+# 为什么是「等分」而不是固定 150 步距：内框宽 1092 不是 150 的整数倍，
+# 定步距会在右端留出 42px 的窄条，看上去像漏画了一条线。
+static func table_grid_x() -> Array:
+	var out: Array = []
+	var inner := table_inner()
+	var step: float = inner.size.x / float(TABLE_GRID_COLS)
+	for i in range(1, TABLE_GRID_COLS):
+		out.append(inner.position.x + step * float(i))
+	return out
+
+
+# 「桌面」小标题：内容行左端，宽度留给 4 个汉字 + 抖动余量（节点已隐藏，几何仍被测试量）
 static func table_title_rect() -> Rect2:
-	return Rect2(TABLE_LEFT + TABLE_PAD, TABLE_TOP + TABLE_PAD, 300.0, TABLE_TITLE_H)
+	return Rect2(TABLE_CONTENT_LEFT, TABLE_CONTENT_TOP, 300.0, TABLE_TITLE_H)
 
 
 # 桌面文案（Main.tscn 的 TableLabel：「桌面: 空」/「桌面: 人机 1 打出 族炸 …」）：
-# §2 起席位卡要占桌面带上半段 62..186，这条文案必须让位 —— 于是和「桌面」小标题
-# 同一行放进牌桌框里（§1/§6 的目标形态：「桌面」二字删掉，TableLabel 承担牌型文案）。
-# 宽度 = 出牌槽宽（右端留给牌库堆），高度 = 标题行 23（13 号字的最小高）。
+# §2 起席位卡占桌面带上半段 82..186，这条文案必须让位；§1 起它落在底板的内容行
+# （「桌面」二字由它承担）。宽度 = 出牌槽宽（右端留给牌库堆），高度 = 标题行 23。
 static func table_text_rect() -> Rect2:
 	var area := table_slot_area()
-	return Rect2(area.position.x, TABLE_TOP + TABLE_PAD, area.size.x, TABLE_TITLE_H)
+	return Rect2(area.position.x, TABLE_CONTENT_TOP, area.size.x, TABLE_TITLE_H)
 
 
 # 小卡行的纵向位置（标题行下面一行，行高 = 小卡高）
 static func table_row_top() -> float:
-	return TABLE_TOP + TABLE_PAD + TABLE_TITLE_H + TABLE_TITLE_GAP
+	return TABLE_CONTENT_TOP + TABLE_TITLE_H + TABLE_TITLE_GAP
 
 
-# 出牌槽可用区：框内，右端先给牌库堆让出 PILE_W + PILE_GAP
+# 出牌槽可用区：内容行左段，右端先给牌库堆让出 PILE_W + PILE_GAP
 static func table_slot_area() -> Rect2:
 	return Rect2(
-		TABLE_LEFT + TABLE_PAD,
+		TABLE_CONTENT_LEFT,
 		table_row_top(),
-		TABLE_W - TABLE_PAD * 2.0 - TABLE_PILE_W - TABLE_PILE_GAP,
+		TABLE_CONTENT_RIGHT - TABLE_CONTENT_LEFT - TABLE_PILE_W - TABLE_PILE_GAP,
 		MINI_H)
 
 
-# 牌库堆：框内右端，纵向与小卡行居中对齐
+# 牌库堆：内容行右端，纵向与小卡行居中对齐
 static func deck_pile_rect() -> Rect2:
 	return Rect2(
-		TABLE_RIGHT - TABLE_PAD - TABLE_PILE_W,
+		TABLE_CONTENT_RIGHT - TABLE_PILE_W,
 		table_row_top() + (MINI_H - TABLE_PILE_H) * 0.5,
 		TABLE_PILE_W,
 		TABLE_PILE_H)
+
+
+# 中央内容整块（标题行 + 小卡行 + 牌库堆）：教程第 2 步的高亮框用它 ——
+# 不能再用整张底板，底板现在把席位卡和日志抽屉都包进去了，圈整块等于圈全屏。
+static func table_content_rect() -> Rect2:
+	var area := table_slot_area()
+	return Rect2(area.position.x, TABLE_CONTENT_TOP,
+		TABLE_CONTENT_RIGHT - area.position.x, area.end.y - TABLE_CONTENT_TOP)
 
 
 static func tutorial_band() -> Rect2:
@@ -506,37 +555,69 @@ static func band_violations() -> Array:
 		out.append("日志抽屉下沿 %.0f 盖住手牌小标题顶 %.0f" % [LOG_BOTTOM, hlb.position.y])
 	if ACTION_RIGHT > CANVAS_W:
 		out.append("操作面板列右 %.0f 出画布 %.0f" % [ACTION_RIGHT, CANVAS_W])
-	# ---- 牌桌框（M1）：框自身在牌桌带里，且四邻都让开 ----
+	# ---- 桌面底板（§1）：铺满牌桌带，四条边各自对齐一个邻居 ----
+	# 语义已从「让开四邻」翻转为「托住桌内三块」：底板是背景层里的桌面，
+	# 席位卡 / 日志抽屉 / 提示条 / 操作按钮全部浮在它上面（谁盖谁由树序决定）。
 	var table := table_frame()
 	if not board.encloses(table):
-		out.append("牌桌框 %s 不在牌桌带 %s 内" % [str(table), str(board)])
-	if TABLE_LEFT < LOG_LEFT + LOG_W:
-		out.append("牌桌框左 %.0f 压到日志抽屉右 %.0f" % [TABLE_LEFT, LOG_LEFT + LOG_W])
-	if TABLE_RIGHT > ACTION_LEFT:
-		out.append("牌桌框右 %.0f 压到操作面板列左 %.0f" % [TABLE_RIGHT, ACTION_LEFT])
-	if TABLE_BOTTOM > HINT_BOTTOM - HINT_H:
-		out.append("牌桌框底 %.0f 压到提示条顶 %.0f" % [TABLE_BOTTOM, HINT_BOTTOM - HINT_H])
-	if TABLE_TOP < tutorial_band().end.y:
-		out.append("牌桌框顶 %.0f 顶到教程文本底 %.0f"
-			% [TABLE_TOP, tutorial_band().end.y])
-	# 框内三块：标题 / 出牌槽 / 牌库堆 —— 都在框内且互不相交
+		out.append("桌面底板 %s 不在牌桌带 %s 内" % [str(table), str(board)])
+	if not is_equal_approx(TABLE_LEFT, HAND_LEFT):
+		out.append("桌面底板左 %.0f 与手牌带左 %.0f 不在一条竖线上" % [TABLE_LEFT, HAND_LEFT])
+	if not is_equal_approx(TABLE_RIGHT, MODE_STRIP_RIGHT):
+		out.append("桌面底板右 %.0f 与模式窄条 / toast 右沿 %.0f 不在一条竖线上"
+			% [TABLE_RIGHT, MODE_STRIP_RIGHT])
+	if TABLE_TOP <= status.end.y:
+		out.append("桌面底板顶 %.0f 顶到状态栏底 %.0f" % [TABLE_TOP, status.end.y])
+	if TABLE_BOTTOM > hlb.position.y:
+		out.append("桌面底板底 %.0f 盖住「我的手牌:」顶 %.0f" % [TABLE_BOTTOM, hlb.position.y])
+	for pair in [
+			["日志抽屉最高形态", Rect2(LOG_LEFT, LOG_TOP_MIN, LOG_W, LOG_BOTTOM - LOG_TOP_MIN)],
+			["提示条", hint]]:
+		if not table.encloses(pair[1]):
+			out.append("%s %s 出了桌面底板 %s" % [pair[0], str(pair[1]), str(table)])
+	# 席位卡不能拿「带」来量：带从 62 起跑（上让状态栏），底板从 68 起 —— 要量的是卡本身
+	for n in [1, 4, 5, 7]:
+		for sr in seat_rects(n):
+			if not table.encloses(sr):
+				out.append("%d 人局席位卡 %s 出了桌面底板 %s" % [n, str(sr), str(table)])
+	# 内层虚线框：在底板里，且把整块中央内容包住（虚线不许穿过卡片）
+	var inner := table_inner()
+	if not table.encloses(inner):
+		out.append("内层虚线框 %s 出了桌面底板 %s" % [str(inner), str(table)])
+	if not inner.encloses(table_content_rect()):
+		out.append("中央内容 %s 出了内层虚线框 %s"
+			% [str(table_content_rect()), str(inner)])
+	# 周期表网格：7 条竖线等距、都落在内框里（多一条少一条都是画歪）
+	var grid: Array = table_grid_x()
+	if grid.size() != TABLE_GRID_COLS - 1:
+		out.append("周期表网格 %d 条线（应为 %d）" % [grid.size(), TABLE_GRID_COLS - 1])
+	else:
+		var gstep: float = inner.size.x / float(TABLE_GRID_COLS)
+		for i in range(grid.size()):
+			var gx: float = float(grid[i])
+			if gx <= inner.position.x or gx >= inner.end.x:
+				out.append("周期表网格第 %d 条 x %.0f 出了内框 %s" % [i + 1, gx, str(inner)])
+			elif not is_equal_approx(gx - inner.position.x, gstep * float(i + 1)):
+				out.append("周期表网格第 %d 条 x %.0f 不是等分位置" % [i + 1, gx])
+	# 中央内容三块：标题 / 出牌槽 / 牌库堆 —— 都在底板内且互不相交
 	var title := table_title_rect()
 	var slots := table_slot_area()
 	var pile := deck_pile_rect()
 	for pair in [["标题", title], ["出牌槽", slots], ["牌库堆", pile]]:
 		if not table.encloses(pair[1]):
-			out.append("%s %s 出了牌桌框 %s" % [pair[0], str(pair[1]), str(table)])
+			out.append("%s %s 出了桌面底板 %s" % [pair[0], str(pair[1]), str(table)])
 	if title.end.y > slots.position.y:
 		out.append("牌桌标题底 %.0f 压到出牌槽顶 %.0f" % [title.end.y, slots.position.y])
-	if slots.end.y > table.end.y - TABLE_PAD + 0.01:
-		out.append("出牌槽底 %.0f 超出框内下留白（框底 %.0f 留 %.0f）"
-			% [slots.end.y, table.end.y, TABLE_PAD])
+	if slots.end.y > hint.position.y:
+		out.append("出牌槽底 %.0f 压到提示条顶 %.0f" % [slots.end.y, hint.position.y])
 	if slots.end.x > pile.position.x:
 		out.append("出牌槽右 %.0f 压到牌库堆左 %.0f" % [slots.end.x, pile.position.x])
-	# 桌面文案（TableLabel）在框内标题行：不压小卡行、不压牌库堆
+	if pile.end.x > ACTION_LEFT:
+		out.append("牌库堆右 %.0f 压到操作面板列左 %.0f" % [pile.end.x, ACTION_LEFT])
+	# 桌面文案（TableLabel）在内容行：不压小卡行、不压牌库堆
 	var ttext := table_text_rect()
 	if not table.encloses(ttext):
-		out.append("桌面文案 %s 出了牌桌框 %s" % [str(ttext), str(table)])
+		out.append("桌面文案 %s 出了桌面底板 %s" % [str(ttext), str(table)])
 	if ttext.end.x > pile.position.x:
 		out.append("桌面文案右 %.0f 压到牌库堆左 %.0f" % [ttext.end.x, pile.position.x])
 	if ttext.end.y > slots.position.y:
@@ -558,28 +639,30 @@ static func band_violations() -> Array:
 		out.append("状态栏第一行底 %.0f 压到牌权行顶 %.0f" % [turn.end.y, owner.position.y])
 	if owner.end.x > dir.position.x:
 		out.append("牌权行右 %.0f 压到出牌方向左 %.0f" % [owner.end.x, dir.position.x])
-	# ---- 出牌方向环（§7）：环在牌桌带里，四邻让开，且与牌桌框同心 ----
+	# ---- 出牌方向环（§7）：环在底板里，左右由抽屉 / 操作列钉死，纵向让开席位带 ----
 	var ring := ring_rect()
-	if not board.encloses(ring):
-		out.append("方向环 %s 不在牌桌带 %s 内" % [str(ring), str(board)])
-	if not is_equal_approx(RING_CENTER.x, TABLE_LEFT + TABLE_W * 0.5):
-		out.append("方向环圆心 x %.0f 与牌桌框中心 %.0f 不同心"
-			% [RING_CENTER.x, TABLE_LEFT + TABLE_W * 0.5])
-	if ring.position.x < LOG_LEFT + LOG_W:
-		out.append("方向环左 %.0f 被日志抽屉（右 %.0f）压住"
-			% [ring.position.x, LOG_LEFT + LOG_W])
-	if ring.end.x > ACTION_LEFT:
-		out.append("方向环右 %.0f 压到操作面板列左 %.0f" % [ring.end.x, ACTION_LEFT])
+	if not table.encloses(ring):
+		out.append("方向环 %s 不在桌面底板 %s 内" % [str(ring), str(table)])
+	if not is_equal_approx(ring.position.x, LOG_LEFT + LOG_W + RING_LEFT_GAP):
+		out.append("方向环左 %.0f ≠ 日志抽屉右 %.0f + %.0f"
+			% [ring.position.x, LOG_LEFT + LOG_W, RING_LEFT_GAP])
+	if not is_equal_approx(ring.end.x, ACTION_LEFT - RING_RIGHT_GAP):
+		out.append("方向环右 %.0f ≠ 操作面板列左 %.0f - %.0f"
+			% [ring.end.x, ACTION_LEFT, RING_RIGHT_GAP])
+	# 圆心 / 半径必须与这两条边自洽（只改 RING_RX 不同步圆心就会错位）
+	if not is_equal_approx(RING_CENTER.x, ring.position.x + RING_RX):
+		out.append("方向环圆心 x %.0f ≠ 左沿 %.0f + rx %.0f"
+			% [RING_CENTER.x, ring.position.x, RING_RX])
 	if ring.end.y > HINT_BOTTOM - HINT_H:
 		out.append("方向环底 %.0f 压到提示条顶 %.0f" % [ring.end.y, HINT_BOTTOM - HINT_H])
-	if ring.position.y < board.position.y:
-		out.append("方向环顶 %.0f 顶到牌桌带顶 %.0f" % [ring.position.y, board.position.y])
-	# 两个极点（箭头所在处）必须停在牌桌框顶之上，否则箭头会被框底色盖掉
+	if ring.position.y < SEAT_BAND_BOTTOM:
+		out.append("方向环顶 %.0f 顶到席位卡带底 %.0f" % [ring.position.y, SEAT_BAND_BOTTOM])
+	# 两个极点（箭头所在处）落在席位卡带之下、提示条之上，箭头才不会被盖住
 	for deg in [0.0, 180.0]:
 		var p := ring_point(deg)
-		if p.y > TABLE_TOP:
-			out.append("方向环极点 y %.0f 落到牌桌框顶 %.0f 之下（箭头会被盖住）"
-				% [p.y, TABLE_TOP])
+		if p.y < SEAT_BAND_BOTTOM or p.y > HINT_BOTTOM - HINT_H:
+			out.append("方向环极点 y %.0f 出了席位带底 %.0f .. 提示条顶 %.0f"
+				% [p.y, SEAT_BAND_BOTTOM, HINT_BOTTOM - HINT_H])
 	# 环的箭头不外扩（三角形三点都在环外半个箭头长之内）
 	for deg in [0.0, 180.0]:
 		for v in ring_arrow(deg, true):
@@ -604,8 +687,12 @@ static func band_violations() -> Array:
 			if i < SEAT_COMPACT_PER_ROW and sr.end.y > SEAT_BAND_BOTTOM:
 				out.append("席位卡 #%d 底 %.0f 压到抽屉 / 教程文本顶 %.0f"
 					% [i + 1, sr.end.y, SEAT_BAND_BOTTOM])
-			if sr.intersects(hint_strip()) or sr.intersects(table_frame()):
-				out.append("席位卡 #%d %s 压到提示条 / 牌桌框" % [i + 1, str(sr)])
+			if sr.intersects(hint_strip()):
+				out.append("席位卡 #%d %s 压到提示条" % [i + 1, str(sr)])
+			# §1 起席位卡坐在桌面底板上（底板顶 68）：大卡 82 / 紧凑卡 72 都在板内
+			if sr.position.y < TABLE_TOP or sr.end.y > TABLE_BOTTOM:
+				out.append("席位卡 #%d y %.0f..%.0f 出了桌面底板 %.0f..%.0f"
+					% [i + 1, sr.position.y, sr.end.y, TABLE_TOP, TABLE_BOTTOM])
 		# 第二行（≥5 张才出现）必须让开日志抽屉右沿
 		for i in range(SEAT_COMPACT_PER_ROW, seats.size()):
 			if seats[i].position.x < LOG_LEFT + LOG_W:
@@ -631,7 +718,7 @@ static func band_violations() -> Array:
 				m["pile_step"] * float(SEAT_PILE_COUNT - 1), 0.0) + Vector2(m["pile_card"])
 			if pile_last.x > sr.end.x + 0.01 or pile_last.y > sr.end.y + 0.01:
 				out.append("席位卡牌背堆右下角 %s 出了卡 %s" % [str(pile_last), str(sr)])
-	# ---- 模式 / 补充规则窄条（§11）：右栏上部，上让警告 toast、下让牌桌框 / 操作面板列 ----
+	# ---- 模式 / 补充规则窄条（§11）：右栏上部，上让警告 toast、下让中央内容 / 操作面板列 ----
 	var strip := mode_strip_rect()
 	if not board.encloses(strip):
 		out.append("模式窄条 %s 不在牌桌带 %s 内" % [str(strip), str(board)])
@@ -640,8 +727,12 @@ static func band_violations() -> Array:
 	if strip.position.y < WARNING_TOAST_BOTTOM:
 		out.append("模式窄条顶 %.0f 压到警告 toast 底 %.0f"
 			% [strip.position.y, WARNING_TOAST_BOTTOM])
-	if strip.end.y > table.position.y:
-		out.append("模式窄条底 %.0f 压到牌桌框顶 %.0f" % [strip.end.y, table.position.y])
+	# §1 起窄条坐在桌面底板上（底板 68..466），所以不再「让开牌桌框」，
+	# 只需让开中央内容（顶 290）与操作面板列（顶下限 300）
+	if not table.encloses(strip):
+		out.append("模式窄条 %s 出了桌面底板 %s" % [str(strip), str(table)])
+	if strip.end.y > TABLE_CONTENT_TOP:
+		out.append("模式窄条底 %.0f 压到中央内容顶 %.0f" % [strip.end.y, TABLE_CONTENT_TOP])
 	if strip.end.y > ACTION_TOP_MIN:
 		out.append("模式窄条底 %.0f 压到操作面板列顶下限 %.0f"
 			% [strip.end.y, ACTION_TOP_MIN])

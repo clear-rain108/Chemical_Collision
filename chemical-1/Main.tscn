@@ -76,10 +76,10 @@ text = "初始化中..."
 
 [node name="TableLabel" type="Label" parent="GamePage" unique_id=119699122]
 layout_mode = 0
-offset_left = 334.0
-offset_top = 300.0
-offset_right = 806.0
-offset_bottom = 323.0
+offset_left = 320.0
+offset_top = 290.0
+offset_right = 814.0
+offset_bottom = 313.0
 theme_override_colors/font_color = Color(0, 0, 0, 1)
 theme_override_font_sizes/font_size = 13
 text = "桌面: 空"
@@ -133,9 +133,9 @@ text = "退出游戏"
 [node name="CardInfoLabel" type="Label" parent="GamePage" unique_id=244830457]
 layout_mode = 0
 offset_left = 320.0
-offset_top = 430.0
+offset_top = 426.0
 offset_right = 848.0
-offset_bottom = 470.0
+offset_bottom = 466.0
 theme_override_colors/font_color = Color(0, 0, 0, 1)
 theme_override_font_sizes/font_size = 14
 horizontal_alignment = 1

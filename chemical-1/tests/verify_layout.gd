@@ -172,9 +172,9 @@ func _test_scene_nodes() -> void:
 				"状态栏文字右 %.0f 不压按钮簇左 %.0f"
 					% [status_lbl.position.x + status_lbl.size.x, cluster.position.x])
 
-	# 牌桌框（M1）：框 / 标题 / 牌库堆三块都按 Layout 摆，不留第二处真源
+	# 桌面底板（§1）：板 / 内层虚线 / 网格 / 标题 / 牌库堆都按 Layout 摆，不留第二处真源
 	var frame: Control = scene.table_frame
-	_check(frame != null and is_instance_valid(frame), "牌桌框 TableFrame 已建")
+	_check(frame != null and is_instance_valid(frame), "桌面底板 TableFrame 已建")
 	if frame != null and is_instance_valid(frame):
 		_check(_rect(frame) == LayoutScript.table_frame(),
 			"TableFrame = Layout.table_frame() %s（实际 %s）"
@@ -191,8 +191,16 @@ func _test_scene_nodes() -> void:
 			_check(Rect2(origin + pile.position, pile.size) == LayoutScript.deck_pile_rect(),
 				"DeckPile = Layout.deck_pile_rect() %s（实际 %s）"
 					% [str(LayoutScript.deck_pile_rect()), str(Rect2(origin + pile.position, pile.size))])
+		# 内层虚线框（§1）：底板内缩 14，坐标相对底板
+		var inner: Control = frame.get_node_or_null("TableInner")
+		_check(inner != null, "内层虚线框 TableInner 已建（底板的子节点）")
+		if inner != null:
+			_check(Rect2(origin + inner.position, inner.size) == LayoutScript.table_inner(),
+				"TableInner = Layout.table_inner() %s（实际 %s）"
+					% [str(LayoutScript.table_inner()),
+						str(Rect2(origin + inner.position, inner.size))])
 		_check(LayoutScript.board_band().encloses(_rect(frame)),
-			"牌桌框整体落在牌桌带 %s 内" % str(LayoutScript.board_band()))
+			"桌面底板整体落在牌桌带 %s 内" % str(LayoutScript.board_band()))
 
 
 # ---------------- 4. 关键区块两两不相交 ----------------
@@ -201,9 +209,10 @@ func _test_no_overlap() -> void:
 	if gp == null:
 		return
 	var named := {}
-	# TableFrame（M1）也一起参与两两不相交：它是牌桌区的底色块，谁压到它上面都说明有东西落错带
+	# §1 起 TableFrame 是「桌面底板」：席位卡 / 教程文本 / 日志抽屉 / 操作按钮本来就浮在它上面，
+	# 所以它退出「两两不相交」名单；谁盖谁改由树序保证（见 verify_table_area._test_draw_order）。
 	for n in ["HandContainer", "CardInfoLabel", "ActionPanel", "LogLabel", "HandLabel",
-			"TutorialLabel", "TableFrame"]:
+			"TutorialLabel"]:
 		var c: Control = gp.get_node_or_null(n)
 		if c != null and c.visible:
 			named[n] = _rect(c)
@@ -228,16 +237,34 @@ func _test_no_overlap() -> void:
 	_check(not drawer.intersects(LayoutScript.hand_band()), "日志抽屉最高形态不压手牌带")
 	_check(not drawer.intersects(LayoutScript.hint_strip()), "日志抽屉与提示条横向让开")
 
-	# 牌桌框（M1）：四邻都让开，框内三块互不相交
+	# 桌面底板（§1）：铺满牌桌带、托住桌内各块；边界由手牌带 / 状态栏 / 「我的手牌:」钉死
 	var table_rect: Rect2 = LayoutScript.table_frame()
-	_check(not table_rect.intersects(drawer), "牌桌框不与日志抽屉最高形态相交")
-	_check(not table_rect.intersects(LayoutScript.hint_strip()), "牌桌框不压提示条")
-	_check(not table_rect.intersects(tallest), "牌桌框不压操作面板列最高形态")
-	_check(not table_rect.intersects(LayoutScript.tutorial_band()), "牌桌框不压教程文本带")
+	_check(_approx(table_rect.position.x, LayoutScript.HAND_LEFT)
+			and _approx(table_rect.end.x, LayoutScript.CANVAS_W - 16.0),
+		"桌面底板左右与手牌带左沿 / 画布内缩 16 对齐（%s）" % str(table_rect))
+	_check(table_rect.position.y > LayoutScript.STATUS_H,
+		"桌面底板顶 %.0f 在状态栏底 %.0f 之下"
+			% [table_rect.position.y, LayoutScript.STATUS_H])
+	_check(table_rect.end.y <= LayoutScript.HAND_LABEL_TOP + 0.01,
+		"桌面底板底 %.0f 不越过「我的手牌:」顶 %.0f"
+			% [table_rect.end.y, LayoutScript.HAND_LABEL_TOP])
+	_check(not table_rect.intersects(LayoutScript.hand_band()), "桌面底板不压手牌带")
+	# 底板托住：日志抽屉最高形态 / 提示条 / 教程文本带 / 内层虚线框；席位卡整张坐在板上
+	for pair in [["日志抽屉最高形态", drawer], ["提示条", LayoutScript.hint_strip()],
+			["教程文本带", LayoutScript.tutorial_band()],
+			["内层虚线框", LayoutScript.table_inner()]]:
+		_check(table_rect.encloses(pair[1]),
+			"桌面底板托住%s %s" % [pair[0], str(pair[1])])
+	for n in [1, 4, 7]:
+		for sr in LayoutScript.seat_rects(n):
+			_check(table_rect.encloses(sr),
+				"%d 人局席位卡 %s 坐在桌面底板上" % [n, str(sr)])
 	_check(not LayoutScript.table_slot_area().intersects(LayoutScript.deck_pile_rect()),
 		"出牌槽与牌库堆不相交")
-	_check(table_rect.encloses(LayoutScript.table_slot_area()), "出牌槽在牌桌框内")
-	_check(table_rect.encloses(LayoutScript.deck_pile_rect()), "牌库堆在牌桌框内")
+	_check(table_rect.encloses(LayoutScript.table_content_rect()), "中央内容在桌面底板内")
+	_check(not LayoutScript.table_slot_area().intersects(LayoutScript.hint_strip()),
+		"出牌槽与提示条不相交（两者同板上下相邻）")
+	# 提示条 / 操作面板列允许与底板相交 —— 它们浮在底板上，只要求画在底板之上（树序）
 
 	# 抽屉是个覆盖层（浮在牌桌左下的空白区上），但四邻必须让开：
 	# 手牌带（含「我的手牌:」小标题）/ 提示条 / 操作面板列

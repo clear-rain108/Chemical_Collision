@@ -42,9 +42,10 @@ func _level0_ui_steps() -> Array:
 			"title": "桌面的牌",
 			"desc": "这是【桌面的牌】\n显示当前桌面上的牌是谁打出的、牌型是什么、有无特殊状态（如免疫、接炸中）",
 			"target": "table_label",
-			# 桌面文案搬进牌桌框标题行后，高亮框直接框整块牌桌（标题 + 出牌槽 + 牌库堆）
-			"pos": LayoutScript.table_frame().position,
-			"size": LayoutScript.table_frame().size,
+			# 桌面内容（标题行 + 小卡行 + 牌库堆）：§1 底板铺满后不能再圈整张底板
+			# （那样会把席位卡、日志抽屉一起圈进去），高亮框只框中央那一块
+			"pos": LayoutScript.table_content_rect().position,
+			"size": LayoutScript.table_content_rect().size,
 		},
 		{
 			"title": "手牌区",

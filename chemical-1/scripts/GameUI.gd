@@ -123,8 +123,8 @@ var status_owner_label: Label = null    # 状态栏第二行左（牌权：谁 +
 var status_dir_label: Label = null      # 状态栏第二行中（出牌方向 · 顺/逆时针）
 var hand_label: Label = null            # 手牌小标题（「我的手牌: 8/16」，承接状态栏删掉的手牌数）
 var table_label: Label = null           # 桌面信息
-var table_frame: Panel = null           # 牌桌框（M1：桌面底色 + 标题 + 牌库堆）
-var table_title_label: Label = null     # 牌桌框左上角「桌面」小标题
+var table_frame: Panel = null           # 桌面底板（§1：整张桌子 16..1136 × 68..466）
+var table_title_label: Label = null     # 桌面底板左上角「桌面」小标题
 var deck_pile: Panel = null             # 牌库堆（卡背）
 var deck_pile_label: Label = null       # 牌库堆上的剩余张数
 var mode_strip_panel: Panel = null      # 模式 / 补充规则窄条（§11：右栏常驻提示）
@@ -1406,7 +1406,7 @@ func _build_status_bar() -> void:
 	ui_table._build_status_bar()
 
 
-# -------- M1：牌桌框（桌面底色 / 标题 / 牌库堆），同样在 TableArea.gd --------
+# -------- §1：桌面底板（内层虚线 + 网格 / 标题 / 出牌槽 / 牌库堆），同样在 TableArea.gd --------
 func _build_table_decor() -> void:
 	ui_table._build_table_decor()
 
