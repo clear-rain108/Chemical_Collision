@@ -49,14 +49,18 @@ func _run():
 	var ok_size := true
 	var ok_bounds := true
 	var ok_base_y := true
+	# 弧形（M3）：正中那张停在基准行（高度 − 牌高 − 悬停余量），两侧依次下沉 ≤ HAND_ARC_LIFT
+	var base_row: float = hc.size.y - 118.0 - 20.0
 	for b in hb:
 		if not is_instance_valid(b): continue
 		if abs(b.size.x - 95.0) > 0.01 or abs(b.size.y - 118.0) > 0.01: ok_size = false
 		if b.position.x < -0.01 or b.position.x + 95.0 > hc.size.x + 0.01: ok_bounds = false
-		if abs(b.position.y - (hc.size.y - 118.0 - 20.0)) > 0.01: ok_base_y = false
+		if b.position.y < base_row - 0.01 or b.position.y > base_row + scene.HAND_ARC_LIFT + 0.01:
+			ok_base_y = false
 	_check(ok_size, "实际手牌尺寸均为 95x118")
 	_check(ok_bounds, "实际手牌全部在容器水平范围内")
-	_check(ok_base_y, "实际手牌基准 y 预留了容器内的悬停上浮空间")
+	_check(ok_base_y, "实际手牌纵坐标 = 基准行 + 弧形下沉量（0..%.0f，悬停余量够用）"
+		% scene.HAND_ARC_LIFT)
 
 	# 真实卡牌必须包含紧凑模式所需的命名子节点
 	var has_sym := true

@@ -61,6 +61,7 @@ func _run():
 	await _test_case(scene, hc, 8, true)
 	await _test_case(scene, hc, 7, false)
 	await _test_case(scene, hc, 3, false)
+	_test_arc(scene, hc)
 
 	if fails == 0:
 		print("ALL HAND LAYOUT TESTS PASSED")
@@ -265,8 +266,17 @@ func _test_case(scene, hc: Control, n: int, expect_overlap: bool) -> void:
 	_check(first.position.x >= -0.01, "n=%d 首牌 x>=0 (%.2f)" % [n, first.position.x])
 	_check(last.position.x + 95.0 <= hc.size.x + 0.01,
 		"n=%d 末牌右边界在容器内 (%.2f <= %.2f)" % [n, last.position.x + 95.0, hc.size.x])
-	_check(abs(first.position.y - (hc.size.y - 118.0 - 20.0)) < 0.01,
-		"n=%d 卡牌基准 y=高度-牌高-上浮量，上浮空间在容器内 (%.2f)" % [n, first.position.y])
+	# 弧形（M3）：正中那张仍停在基准行（高度 − 牌高 − 悬停余量），两侧按下沉量往下走 ——
+	# 所以「基准 y」这条断言改成看整排的**最高**那一张，再逐张核对弧线本身。
+	var base_row: float = hc.size.y - 118.0 - 20.0
+	var y_min: float = base_row
+	for b in arr:
+		y_min = minf(y_min, b.get_meta("base_pos", Vector2.ZERO).y)
+	_check(abs(y_min - base_row) < 0.01,
+		"n=%d 弧形最高一张仍在基准行 %.2f（实际 %.2f，悬停余量在容器内）"
+			% [n, base_row, y_min])
+	_check(abs(first.position.y - (base_row + float(scene.call("_hand_arc_offset", 0, n)))) < 0.01,
+		"n=%d 首牌纵坐标 = 基准行 + 弧形下沉量 (%.2f)" % [n, first.position.y])
 	_check(abs(first.size.x - 95.0) < 0.01 and abs(first.size.y - 118.0) < 0.01,
 		"n=%d 卡牌尺寸 95x118" % n)
 
@@ -332,6 +342,123 @@ func _test_case(scene, hc: Control, n: int, expect_overlap: bool) -> void:
 			_check(hit == 1, "n=%d 重叠区判定归属后一张牌 (hit=%d)" % [n, hit])
 			_check(not core0.has_point(probe),
 				"n=%d 重叠区不在前一张核心区（可自然切换，不会锁死）" % n)
+
+
+# ============================================================
+# ---------------- M3：手牌弧形 ----------------
+# ============================================================
+# 只做 y 向弧，所以「弧成立」和「没出带」必须一起断言：弧再好看，
+# 只要最外侧那张的牌底越过画布、或任一 mid 牌悬停时顶出带顶，就是错的。
+func _test_arc(scene, hc: Control) -> void:
+	_check(bool(scene.HAND_ARC_ENABLED), "手牌弧形已启用（HAND_ARC_ENABLED）")
+	var lift: float = float(scene.HAND_ARC_LIFT)
+	# 1) 下沉量上限 = 带底原有空档（带高 − 牌高 − 悬停余量），超过就一定出画布
+	var slack: float = hc.size.y - float(scene.CARD_H) - float(scene.HOVER_LIFT)
+	_check(lift > 0.0 and lift <= slack + 0.01,
+		"下沉量 %.0f 落在 0..%.0f（带底空档）" % [lift, slack])
+
+	# 2) 纯函数性质：两端最大 / 正中最小 / 左右对称 / 单调 / 牌太少不起弧
+	var end_ok := true
+	var sym_ok := true
+	var mono_ok := true
+	var bottom_ok := true
+	for n in [3, 4, 5, 7, 8, 12, 16]:
+		var ys: Array = []
+		for i in range(n):
+			ys.append(float(scene.call("_hand_arc_offset", i, n)))
+		if absf(float(ys.max()) - lift) > 0.01 or float(ys.min()) < -0.01:
+			end_ok = false
+			print("  · n=%d 端点 %.2f / 最低点 %.2f" % [n, ys.max(), ys.min()])
+		for i in range(n):
+			if absf(float(ys[i]) - float(ys[n - 1 - i])) > 0.01:
+				sym_ok = false
+		var mid: float = (n - 1) * 0.5
+		for i in range(n - 1):
+			if i < mid and float(ys[i]) < float(ys[i + 1]) - 0.01:
+				mono_ok = false
+			if i >= mid and float(ys[i]) > float(ys[i + 1]) + 0.01:
+				mono_ok = false
+		# 偶数张时正中落在两牌之间：最小下沉 = LIFT·(1/(n−1))²（两侧对称）
+		var inv: float = 1.0 / float(n - 1)
+		var expect_low: float = 0.0 if n % 2 == 1 else lift * inv * inv
+		if absf(float(ys.min()) - expect_low) > 0.01:
+			bottom_ok = false
+			print("  · n=%d 最低点 %.2f 期望 %.2f" % [n, ys.min(), expect_low])
+	_check(end_ok, "弧形：两端下沉满 %.0f、中间最低、没有负值" % lift)
+	_check(sym_ok, "弧形：左右对称（offset(i) == offset(n−1−i)）")
+	_check(mono_ok, "弧形：从正中到两侧单调下沉（是一道弧，不是锯齿）")
+	_check(bottom_ok, "弧形：奇数张正中为 0，偶数张最小点是两侧对称的最小值")
+	var flat_ok := true
+	for n in [0, 1, 2]:
+		for i in range(n):
+			if absf(float(scene.call("_hand_arc_offset", i, n))) > 0.001:
+				flat_ok = false
+	_check(flat_ok, "弧形：n ≤ 2 不起弧（两张牌硬弯只会像错位）")
+	# 索引越界不得炸（布局在拖动 / 增删牌的中间态会读到这里）
+	_check(absf(float(scene.call("_hand_arc_offset", -3, 8)) - lift) < 0.01
+		and absf(float(scene.call("_hand_arc_offset", 99, 8)) - lift) < 0.01,
+		"弧形：越界下标被夹到两端（不抛错）")
+
+	# 3) 真实布局：8 张逐张核对 base_pos / 牌面在手牌带内 / 悬停仍在带内 / x 不受影响
+	for c in hc.get_children():
+		hc.remove_child(c)
+		c.queue_free()
+	scene.selected_indices = []
+	var arr: Array = []
+	for _i in range(8):
+		var btn := Button.new()
+		btn.size = Vector2(95, 118)
+		hc.add_child(btn)
+		arr.append(btn)
+	scene.hand_buttons = arr
+	scene.call("_layout_hand_cards")
+
+	var base_row: float = hc.size.y - float(scene.CARD_H) - float(scene.HOVER_LIFT)
+	var place_ok := true
+	var band_ok := true
+	var hover_ok := true
+	var x_ok := true
+	var step: float = arr[1].position.x - arr[0].position.x
+	for i in range(8):
+		var p: Vector2 = arr[i].get_meta("base_pos", Vector2.ZERO)
+		var want_y: float = base_row + float(scene.call("_hand_arc_offset", i, 8))
+		if absf(p.y - want_y) > 0.01:
+			place_ok = false
+			print("  · #%d base.y=%.2f 期望 %.2f" % [i, p.y, want_y])
+		if p.y < -0.01 or p.y + float(scene.CARD_H) > hc.size.y + 0.01:
+			band_ok = false
+			print("  · #%d 牌面 %.2f..%.2f 出带 0..%.0f"
+				% [i, p.y, p.y + float(scene.CARD_H), hc.size.y])
+		if p.y - float(scene.HOVER_LIFT) < -0.01:
+			hover_ok = false
+		if absf(arr[i].position.x - p.x) > 0.01:
+			x_ok = false
+		if i > 0 and absf((arr[i].position.x - arr[i - 1].position.x) - step) > 0.01:
+			x_ok = false
+	_check(place_ok, "8 张：每张 base_pos 都落在弧线上（正中基准行 + 下沉量）")
+	_check(band_ok, "8 张：所有牌面都在手牌带内（0..%.0f）" % hc.size.y)
+	_check(hover_ok, "8 张：任意一张悬停上浮 %.0f 后仍不出带顶" % float(scene.HOVER_LIFT))
+	_check(x_ok, "弧形只动 y：x 步长与静止位置不受影响")
+	var y0: float = arr[0].get_meta("base_pos").y
+	var y1: float = arr[1].get_meta("base_pos").y
+	var y7: float = arr[7].get_meta("base_pos").y
+	var y6: float = arr[6].get_meta("base_pos").y
+	_check(absf(y0 - y7) < 0.01 and absf(y1 - y6) < 0.01, "8 张：布局左右对称")
+	_check(y0 > arr[3].get_meta("base_pos").y + 1.0, "8 张：最外侧比正中低（肉眼可见的弧）")
+
+	# 4) 拖拽指示线要罩住整排：顶端 = 最高牌顶（正中），高度 = 牌高 + 下沉量
+	var line: ColorRect = scene.call("_make_drag_line")
+	var want_h: float = float(scene.CARD_H) + float(scene.call("_hand_arc_lift", 8))
+	_check(line != null and absf(line.size.y - want_h) < 0.01,
+		"拖拽指示线高度 = 牌高 + 弧形下沉量（%.0f）" % (line.size.y if line else -1.0))
+	_check(line != null and absf(line.position.y - float(scene.call("_hand_base_y"))) < 0.01,
+		"拖拽指示线从最高那张的牌顶起画")
+	var row_bottom: float = float(scene.call("_hand_base_y")) + want_h
+	_check(row_bottom <= hc.size.y + 0.01,
+		"指示线底 %.0f 不越过手牌带底 %.0f" % [row_bottom, hc.size.y])
+	if line != null:
+		line.queue_free()
+	scene.hand_buttons = arr
 
 
 # 让 pending 计时"瞬间到期"再判定：不依赖真实时间/定时器（headless 下 timer 按帧推进）

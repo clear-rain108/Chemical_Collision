@@ -131,8 +131,12 @@ func _test_click_hit(scene) -> void:
 			raised_ok = false
 			print("  · 抬起 %d 时点右侧露出部分 x=%.1f 期望 %d 实际 %d"
 				% [i, right_x, i + 1, hit_next])
-		# 抬起牌让出的底部 20px（视觉上已是右侧那张）→ 判给右侧那张
-		var under := Vector2(band_x, q0.y + scene.CARD_H - 5.0)
+		# 抬起牌让出的底部一条（视觉上已是右侧那张）→ 判给右侧那张。
+		# 弧形（M3）后相邻两张的牌底不再齐平，所以按**区间**取点：
+		#   lo = 抬起牌底边之下 2px，hi = 右牌牌底之上 2px，取中点 —— 两个条件同时成立。
+		var lo: float = q0.y + scene.CARD_H - scene.HOVER_LIFT + 2.0
+		var hi: float = q1.y + scene.CARD_H - 2.0
+		var under := Vector2(band_x, (lo + hi) * 0.5)
 		var hit_under: int = scene.call("_hit_card_at", under)
 		if hit_under != i + 1:
 			fallback_ok = false

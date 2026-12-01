@@ -235,7 +235,7 @@ PlayerManager.PlayerInfo
 
 > **手牌顺序的唯一真源是 `hand` 数组本身**，界面每次都照抄数组顺序，不存第二套顺序。
 > - `sort_hand_by_atomic_number()`：`hand_manual_order` 为 true 时直接返回 —— 抽牌、
->   出牌、换人触发的所有自动排序都不会打回玩家的手动排列；`force=true` 只给「按序」按钮用，
+>   出牌、换人触发的所有自动排序都不会打回玩家的手动排列；`force=true` 只给工具行第 1 格「重排 ⇅」用，
 >   排完即把标志复位为 false（回到自动模式）。
 > - `move_card(from, to)`：拖拽落库的唯一入口，`remove_at` + `insert`，成功即进入手动模式；
 >   越界 / 原地不动返回 false，调用方据此跳过整排重绘。
@@ -404,13 +404,13 @@ tutorial · net` 的 22 个模块里（AI 策略更早拆到了 `AIPlayer.gd`）
 
 | 模块 | 文件 | 行数 | 职责 |
 |---|---|---|---|
-| root | `scripts/GameUI.gd` | 2274 | 门面：常量/字段/装配/`_refresh_ui`/`_process`/`_unhandled_input`/全部同名转发 |
+| root | `scripts/GameUI.gd` | 2293 | 门面：常量/字段/装配/`_refresh_ui`/`_process`/`_unhandled_input`/全部同名转发 |
 | theme | `ui/UITheme.gd` | 149 | 视觉常量、`panel_style(kind)`、`card_color()`（含 StyleBox 缓存） |
 | touch | `ui/TouchMetrics.gd` | 270 | 触屏档判定/几何与字号取值/运行时开关（`--touch-ui`） |
 | toast | `ui/Toast.gd` | 90 | 右栏信息 / 警告 toast |
 | router | `ui/PageRouter.gd` | 140 | `_show_*_page` / 页面淡入（切页音）/ 返回路由 |
 | motion | `ui/CardMotion.gd` | 212 | 幽灵牌飞行 / 小卡入场 / 发牌淡入（出牌 / 抽牌 / 弃牌音） |
-| hand | `ui/HandView.gd` | 1489 | 手牌渲染 / 重叠布局 / 悬停状态机 / 命中 / 拖拽重排 / 价态面板 / **AI 排程** |
+| hand | `ui/HandView.gd` | 1534 | 手牌渲染 / 重叠布局 + **弧形（M3）** / 悬停状态机 / 命中 / 拖拽重排 / 价态面板 / **AI 排程** |
 | tool | `ui/ToolRow.gd` | 183 | 五按钮（重排 ⇅ / 音效 / 提示 / 帮助 / 退出）样式与几何归一 + `SfxBtn` 创建与同步 |
 | table | `ui/TableArea.gd` | 408 | 顶部状态栏 + 桌面文案（含「（投票认定）」标记）+ 牌桌框 / 桌面小卡槽 |
 | side | `ui/SidePanels.gd` | 352 | 牌库堆 / 日志面板 / 规则提醒 / 「重排 ⇅」（`HandReorderBtn`） |
@@ -660,8 +660,32 @@ HelpPage (Control, full rect, visible=false)
 布局 `_layout_hand_cards()`：一行居中；张数超过"不重叠容量"后按
 `step = min(CARD_STEP_MAX=60, (可用宽 - 牌宽) / (n-1))` 压缩重叠，
 重叠露出不足 72% 时切换紧凑牌面（内容左对齐，保证左侧窄条可读）。
+纵向再叠一道「中间高、两边低」的浅弧（M3，见下节），x 完全不受它影响。
 
-### 手牌重排（拖拽 + 按序按钮）
+### 手牌弧形（M3：只做 y 的浅弧）
+
+手牌不是一条直排，而是一道浅弧：正中那张停在基准行
+`base_y = HAND_H(158) − CARD_H(118) − HOVER_LIFT(20) = 20`，越往两侧越往下沉，
+最外侧下沉满 `HAND_ARC_LIFT = 16`。
+
+| 项 | 值 / 实现 | 为什么 |
+|----|-----------|--------|
+| 开关 | `HAND_ARC_ENABLED = true`（`GameUI` 常量，与 `CARD_W/CARD_H/HOVER_LIFT` 同一节） | 关掉即退回「一条直排」，几何与 M2 逐像素一致，对照 / 回滚不用改布局代码 |
+| 下沉量 | `offset(i, n) = HAND_ARC_LIFT · (2t − 1)²`，`t = i / (n − 1)` | 二次曲线两端斜率最大、正中最平，读起来就是一道自然的弧；三角波会在正中露出折角 |
+| 只动 y | x 的步长 / 居中原样复用 `_layout_hand_cards()`，弧不参与 | 弧只认「下标比例」不认像素：牌多到要叠卡（step 60 / 47）时弧照样对得上 |
+| 不旋转 | 牌面 `rotation` 恒 0 | 一旋转，`_card_hover_rect` / `_card_core_rect`、拖拽幽灵、紧凑牌面（内容左对齐）全要跟着转，收益不抵复杂度 |
+| 两边下沉（**不是**中间上抬） | 正中 = 基准行，两侧往下走 | 手牌带上沿只剩 `HOVER_LIFT(20)` 的悬停余量：正中上抬后那张牌一悬停就顶出带外（y < 0）。往下沉则悬停余量一分不动 |
+| 上限 20 | `HAND_ARC_LIFT(16) ≤ 手牌带空档 = HAND_H(158) − CARD_H(118) − HOVER_LIFT(20) = 20` | 带底原有 20px 空档是唯一余量；16 让最外侧牌底落在 644，离画布底 648 还留 4px（不贴边） |
+| n ≤ 2 不起弧 | `offset` 恒 0 | 两张牌硬弯只会看起来像错位，不是「弧」 |
+| 落点真源 | `meta("base_pos") = (x, base_y + offset)`；`btn.position.y = base_pos.y − 选中上浮` | 命中 / 拖拽 / 悬停 / 发牌入场全读 `base_pos`，弧自动跟着走，不存第二套坐标 |
+| 拖拽指示线 | 顶端 `_hand_base_y()`（= 最高那张的牌顶），高度 `CARD_H + _hand_arc_lift(n)` | 不补这段高度，矮的那一侧会露在指示线外 |
+| 悬停 / 缩放 | 一律相对 `base_pos` 加减 | 正中那张悬停 = `base_y − 20 = 0`，正好贴住带顶不出界（与 M2 平排同值） |
+
+实现：`ui/HandView.gd` 的 `_hand_arc_offset(i, n)` / `_hand_arc_lift(n)`（纯函数，`GameUI` 留同名转发给测试）；
+回归：`tests/verify_hand_layout.gd::_test_arc`（纯函数性质 / 真实布局在手牌带内 / 悬停不出带顶 / x 不受影响 / 指示线罩住整排）
+与 `verify_layout` 的「弧形最低那张牌底不出画布」「下沉量 ≤ 带底空档」两条。
+
+### 手牌重排（拖拽 + 「重排 ⇅」按钮）
 
 玩家可以拖动任意一张手牌换位置。**顺序的唯一真源是 `PlayerInfo.hand` 数组**，
 界面每次重建都照抄数组顺序，不存在第二套「显示顺序」。
@@ -675,6 +699,7 @@ HelpPage (Control, full rect, visible=false)
 | 自动排序失效 | `sort_hand_by_atomic_number()` 在 `hand_manual_order` 为 true 时直接返回 | `GameManager`（抽牌后）与 `TutorialController` 的既有调用点无需改动，自动全部跳过 |
 | 恢复按序 | 工具行第 1 格「重排 ⇅」（`_reorder_btn`，常驻可见、手动模式之外**置灰**）→ `sort_hand_by_atomic_number(true)` | `force=true` 是唯一能打断手动顺序的入口，排完标志复位回自动模式；M2 起按钮不再显隐（否则整簇会左右平移 84px），`disabled` 才是「现在没得按」的表达 |
 | 禁用场景 | `_can_reorder_hand()`：教程关（`tutorial_level > 0` 或 `tutorial_level0_phase > 0`，含第零关练习阶段）/ `step_mode` 非 0、3 / 非玩家回合 / 页面不可见 | 教程引导高亮框按固定坐标绘制，拖牌会让提示错位 |
+| 落地提示 | 拖成功（`move_card` 返回 true）时写 `_reorder_tip = "已切换为手动排列，点『重排 ⇅』可恢复自动排序"`，由信息栏消费一次 | 文案必须与工具行第 1 格的按钮名逐字一致（M2 改名后这里曾残留旧名「按序 ⇅」） |
 
 **坑：`selected_indices` 是索引，顺序一变就全部失效。**
 选中的牌必须按「卡片对象」跟踪，而对象只能从**上一帧按钮的 `card` meta** 拿到
@@ -873,7 +898,7 @@ Li+Na→族炸 / Fe+Co+Ni→顺序）、预览只读与幂等、被拒时手牌�
 并开 `OVERRUN_TRIM_ELLIPSIS`，压不到簇。676 不是拍的：最坏一条状态栏文案
 （`▶ 玩家1 (人机)❄⏸ 手牌 8/8 ｜ 牌库 92 ｜ 桌面: 电脑玩家2 打出 化合物 ｜ 模式 族炸混战`）
 在 16 号字下实测正好 676px —— 再窄就得上省略号，再宽就压到「重排 ⇅」上。
-原先 y=558 那一行整行让给了手牌带（`HAND_TOP=490`，牌面 510..628，悬停上浮 20 仍在带内）。
+原先 y=558 那一行整行让给了手牌带（`HAND_TOP=490`，牌面 510..644 —— 正中 510..628、两侧按弧形下沉 ≤16，悬停上浮 20 仍在带内）。
 
 > **格子宽度是量出来的，不是估的**：`button` 样式的左右 `content_margin` 各 10 →
 > 按钮最小宽 = 文字宽 + 20。实测 14 / 16 / 18 号字下「重排 ⇅」= 66 / 73 / 79、
@@ -1254,7 +1279,7 @@ static func resolve_touch_profile(is_mobile: bool, args: Array) -> bool:
 |---|---|
 | 入口 | `_start_make_toggle("TouchUIToggle", "触屏界面 · 关", …)`，240×32 @ (344,129)；不进补充规则小页 —— 它不是游戏规则 |
 | 切换 | `_on_touch_ui_toggled` → **`set_touch_ui(on)`**（唯一出口，与 `--touch-ui` / 平台判定共用 `_touch_ui`） |
-| 广播 | `_apply_touch_profile_everywhere()`：5 个页面 `_apply_touch_sizing` / `_revert_touch_sizing`，游戏页重刷工具行几何 + 按序按钮 + `_refresh_ui()` |
+| 广播 | `_apply_touch_profile_everywhere()`：5 个页面 `_apply_touch_sizing` / `_revert_touch_sizing`，游戏页重刷工具行几何（含「重排 ⇅」）+ `_refresh_ui()` |
 | 回滚 | `_apply_touch_sizing()` 第一次动某颗按钮时把 `size / custom_minimum_size / position / 字号` 存进 `meta("touch_orig")`；`_revert_touch_sizing()` 逐颗还原 |
 | 文案 | `_sync_touch_toggle()` 用 `set_pressed_no_signal()` 同步（否则 `--touch-ui` 启动时会补发一次 `toggled` → 弹「已开启」提示） |
 

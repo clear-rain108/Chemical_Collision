@@ -378,6 +378,28 @@ func _hand_order_sig(cp) -> String:
 
 
 
+# ============================================================
+# 手牌弧形（M3）：第 i 张（共 n 张）相对基准行的下沉量
+# ============================================================
+# t = i/(n−1) ∈ [0,1]，下沉 = LIFT·(2t−1)²：正中最小（0）、两端最大（= LIFT），左右对称，
+# 左半段单调不减、右半段单调不增 —— 是一道真的弧，不是抖动的锯齿。
+# n ≤ 2 时恒 0：两张牌硬弯只会看起来像错位。
+# 只算 y：x 的步长 / 居中仍由 _layout_hand_cards 决定，弧不参与 —— 于是
+# 「牌多到要叠卡」时弧仍然对得上（弧只认下标比例，与像素无关）。
+func _hand_arc_offset(i: int, n: int) -> float:
+	if not _ui.HAND_ARC_ENABLED or n < 3:
+		return 0.0
+	var idx: int = clampi(i, 0, n - 1)
+	var t: float = float(idx) / float(n - 1)
+	var d: float = 2.0 * t - 1.0
+	return _ui.HAND_ARC_LIFT * d * d
+
+
+# 整排的最大下沉量（= 最外侧那张的下沉量）：拖拽指示线这类「要罩住整排」的矩形靠它算占高
+func _hand_arc_lift(n: int) -> float:
+	return _hand_arc_offset(0, n)
+
+
 # -------- 搬运自 scripts/GameUI.gd 第 4641-4960 行 --------
 # -------- 手牌重叠排列：一行居中，牌多时自动压缩间距 --------
 func _layout_hand_cards() -> void:
@@ -408,12 +430,14 @@ func _layout_hand_cards() -> void:
 		var sc: float = _ui.HAND_HOVER_SCALE if i == _ui._hover_idx else (_ui.HAND_SELECT_SCALE if i in _ui.selected_indices else 1.0)
 		btn.scale = Vector2(sc, sc)
 		var at_x: float = start_x + i * step
+		# 弧形（M3）：中点牌仍停在基准行，两侧依次下沉 —— 只改 y，x 不参与。
+		var at_y: float = base_y + _hand_arc_offset(i, n)
 		# 触屏档（C）：选中的牌常驻上浮 TOUCH_SELECT_LIFT（≈7dp），与「悬停 20」区分 ——
 		# 触屏没有悬停语义，不加这个就完全看不出选了哪几张，容易重复点/漏点。
 		# base_pos 必须存「未上浮」的静止位置：命中判定 / 拖拽 / 悬停全都基于它。
 		var lift: float = _ui._selected_lift() if i in _ui.selected_indices else 0.0
-		btn.position = Vector2(at_x, base_y - lift)
-		btn.set_meta("base_pos", Vector2(at_x, base_y))
+		btn.position = Vector2(at_x, at_y - lift)
+		btn.set_meta("base_pos", Vector2(at_x, at_y))
 		btn.set_meta("hand_idx", i)
 		btn.z_index = _ui.Z_HAND_SELECTED if i in _ui.selected_indices else 0
 		_ui._apply_card_compact(btn, compact)
@@ -570,14 +594,16 @@ func _make_drag_ghost(src: Button, alpha: float) -> Control:
 	return ghost
 
 
-# 插入位置指示线（主题蓝竖线，高度与牌同高）
+# 插入位置指示线（主题蓝竖线，高度 = 整排占高：牌高 + 弧形下沉量）
 func _make_drag_line() -> ColorRect:
 	var line := ColorRect.new()
 	line.name = "DragInsertLine"
 	line.color = _ui.BORDER_FOCUS
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	line.z_index = _ui.Z_DRAG
-	line.size = Vector2(_ui.DRAG_LINE_W, _ui.CARD_H)
+	line.size = Vector2(_ui.DRAG_LINE_W, _ui.CARD_H + _hand_arc_lift(_ui.hand_buttons.size()))
+	# 顶端对齐最高那张（正中）的牌顶：之后的 _update_drag_follow 只改 x / 槽位
+	line.position = Vector2(0.0, _hand_base_y())
 	_ui.hand_container.add_child(line)
 	return line
 
@@ -592,7 +618,8 @@ func _update_drag_follow() -> void:
 	if is_instance_valid(_ui._drag_line):
 		var lx: float = _ui._slot_x(_ui._drag_slot)
 		_ui._drag_line.position = Vector2(lx - _ui.DRAG_LINE_W * 0.5, _ui._hand_base_y())
-		_ui._drag_line.size = Vector2(_ui.DRAG_LINE_W, _ui.CARD_H)
+		_ui._drag_line.size = Vector2(_ui.DRAG_LINE_W,
+			_ui.CARD_H + _hand_arc_lift(_ui.hand_buttons.size()))
 
 
 # 插入槽位：鼠标落在哪张牌中点的左侧就插在它前面，全在右侧则插到末尾
@@ -625,6 +652,8 @@ func _slot_x(slot: int) -> float:
 	return _ui.hand_container.size.x * 0.5
 
 
+# 基准行 = 弧形最高那张（正中）的牌顶；最外侧那张再往下沉 _hand_arc_lift(n)。
+# 拖拽指示线从这里起画，高度补上弧形下沉量，才能罩住整排（否则矮的一侧露在框外）。
 func _hand_base_y() -> float:
 	return _ui.hand_container.size.y - _ui.CARD_H - _ui.HOVER_LIFT
 
@@ -662,7 +691,7 @@ func _finish_drag(drop_pos: Vector2) -> void:
 		var to: int = slot if slot <= from else slot - 1
 		moved = cp.move_card(from, to)
 	if moved:
-		_ui._reorder_tip = "已切换为手动排列，点『按序 ⇅』可恢复自动排序"
+		_ui._reorder_tip = "已切换为手动排列，点『重排 ⇅』可恢复自动排序"
 	else:
 		_ui._reorder_tip = ""
 	# 顺序已变（或需要复位淡出效果）→ 整排重建；拖拽后的 pressed 由抑制标志吞掉

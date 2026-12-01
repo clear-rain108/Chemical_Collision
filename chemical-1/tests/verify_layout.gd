@@ -281,4 +281,16 @@ func _test_hand_cards_band() -> void:
 		"牌面底 %.0f 不出画布 %.0f" % [card_bottom, LayoutScript.CANVAS_H])
 	_check(card_top >= LayoutScript.hint_strip().end.y,
 		"牌面顶 %.0f 在提示条底 %.0f 之下" % [card_top, LayoutScript.hint_strip().end.y])
+	# 弧形（M3）：最外侧那张比基准行再低「下沉量」，悬停那张则比基准行高 HOVER_LIFT ——
+	# 两端都得在带内：上不越带顶（否则悬停时压到「我的手牌:」），下不出画布。
+	var arc: float = float(scene.call("_hand_arc_lift", 8))
+	var slack: float = LayoutScript.HAND_H - float(scene.CARD_H) - float(scene.HOVER_LIFT)
+	_check(arc <= slack + 0.01,
+		"弧形下沉量 %.0f ≤ 带底空档 %.0f（不是拍脑袋的数）" % [arc, slack])
+	_check(card_top - float(scene.HOVER_LIFT) >= LayoutScript.HAND_TOP - 0.01,
+		"悬停上浮 %.0f 后牌面顶 %.0f 仍在带顶 %.0f 之下"
+			% [float(scene.HOVER_LIFT), card_top - float(scene.HOVER_LIFT), LayoutScript.HAND_TOP])
+	_check(card_top + arc + float(scene.CARD_H) <= LayoutScript.CANVAS_H,
+		"弧形最低那张牌底 %.0f 不出画布 %.0f"
+			% [card_top + arc + float(scene.CARD_H), LayoutScript.CANVAS_H])
 

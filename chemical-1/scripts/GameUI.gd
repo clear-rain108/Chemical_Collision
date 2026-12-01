@@ -206,6 +206,16 @@ const HOVER_LEAVE_DELAY_MS := 140       # 仍在手牌容器内但已不在任�
 const HOVER_ANIM_MS := 80               # 抬起 / 落下补间时长（三次缓出）
 const HOVER_EXIT_GRACE := 14.0          # 手牌上沿容错带：抬起牌顶边与容器顶边重合，贴边滑过不落牌
 
+# 手牌弧形（M3）：中间高、两边低的浅弧，只动 y 不动 x，牌面不旋转。
+#   · 为什么只做 y：牌面一旋转，命中矩形（_card_hover_rect / _card_core_rect）、
+#     拖拽幽灵、紧凑牌面（内容左对齐）全都要跟着转，收益不抵复杂度。
+#   · 为什么是「两边下沉」而不是「正中上抬」：手牌带上沿只剩 HOVER_LIFT(20) 的悬停余量，
+#     正中上抬后那张牌一悬停就顶出带外（y<0）；把弧整体压在基准行之下，悬停余量一分不动。
+#   · 下沉量上限：带底原有 20px 空档（HAND_H 158 − 牌高 118 − 悬停余量 20），所以 LIFT ≤ 20。
+#     取 16 → 最外侧牌底落在 644，离画布底 648 还留 4px（不贴边，看着不像掉出屏幕）。
+const HAND_ARC_ENABLED := true
+const HAND_ARC_LIFT := 16.0             # 最外侧牌相对正中牌的最大下沉量
+
 # 卡面化合价文本（多价元素会顶出卡边，见 _fit_card_valence）
 # 实测：Cl "-1 +1 +3 +5 +7" 在 13px 下 85px（=整张卡宽），触屏 15px 达 98px；
 # 紧凑档 label 只有 44 宽 → 必须按可用宽度收缩，否则文字画到卡片外面。
@@ -1817,6 +1827,16 @@ func _slot_x(slot: int) -> float:
 
 func _hand_base_y() -> float:
 	return ui_hand._hand_base_y()
+
+
+# 弧形（M3）：第 i 张（共 n 张）的下沉量 / 整排最大下沉量（测试与拖拽指示线都要用）
+func _hand_arc_offset(i: int, n: int) -> float:
+	return ui_hand._hand_arc_offset(i, n)
+
+
+func _hand_arc_lift(n: int) -> float:
+	return ui_hand._hand_arc_lift(n)
+
 
 func _finish_drag(drop_pos: Vector2 = Vector2.INF) -> void:
 	ui_hand._finish_drag(drop_pos)
