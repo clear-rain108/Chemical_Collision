@@ -1,7 +1,8 @@
 # ============================================================
 # scripts/ui/ToolRow.gd
-# 游戏页工具行：「显示提示 / 帮助 / 退出游戏」三颗按钮的样式接管 + 几何归一。
-# 几何常量（TOOL_BTN_* / REORDER_BTN_W / TOOL_ROW_HL_*）留在 root ——
+# 游戏页工具行：「重排 ⇅ / 音效 / 显示提示 / 帮助 / 退出游戏」五颗按钮的
+# 样式接管 + 几何归一 + 「音效」节点的创建。
+# 几何常量（TOOL_BTN_* / REORDER_BTN_W / SFX_BTN_LEFT / TOOL_ROW_HL_*）留在 root ——
 # 测试直读 scene.TOOL_BTN_TOP 等，且 TouchMetrics 也读同一份。
 #
 # 由 tools/move_funcs.gd 从 scripts/GameUI.gd 机械搬运（Slice 3，纯搬运）。
@@ -17,30 +18,41 @@ func _init(ui) -> void:
 
 
 # -------- 搬运自 scripts/GameUI.gd 第 4221-4315 行 --------
+# M2：状态栏右端 5 格 —— 重排 ⇅ / 音效 / 显示提示 / 帮助 / 退出游戏。
+# 为什么不是「三颗按钮 + 簇外一颗」：目标稿 v7 右上角是一整簇等高同间距的格子，
+# 「重排 ⇅」原先单飞在簇左边（736..848，与簇之间空一格）看着像掉队的孤儿。
+# 现在它并进簇第 1 格，右三颗的 x 一分未变（856 / 972 / 1052），只有簇左界从 856 推到 700。
+#
+# 跳过格子也要占位：`_reorder_btn` 由 SidePanels 建（可能还没建 / 被释放），
+# 但它的格子必须留在 700..776 —— 否则后面四颗整体左移，与常量算出的 x 对不上。
 func _style_game_tool_buttons() -> void:
 	if _ui.hint_button == null or _ui.help_btn == null or _ui.quit_button == null:
 		return
-	# 几何归一：等高、同基线、等间距，右边界固定 → 三颗按钮不会再「各自为政」
+	_ensure_sfx_button()
+	# 几何归一：等高、同基线、等间距，右边界固定 → 五颗按钮不会再「各自为政」
 	# 触屏档：高 48、间距 12、顶边 6（_tool_btn_*() 取运行时值，const 仍是桌面基准）
 	var row: Array = [
+		[_ui._reorder_btn, _ui.TOOL_BTN_W_REORDER, false, false],
+		[_ui.sfx_btn, _ui.TOOL_BTN_W_SFX, true, false],
 		[_ui.hint_button, _ui.TOOL_BTN_W_HINT, true, false],
 		[_ui.help_btn, _ui.TOOL_BTN_W_HELP, false, false],
 		[_ui.quit_button, _ui.TOOL_BTN_W_QUIT, false, true],
 	]
-	# 先刷样式（含字号）再定几何：字号会改变按钮的最小尺寸，若先设 size，
-	# 它会被 clamp 到「旧字号」的 min —— 触屏档 48 切回桌面档时高度就僵在 ~40 回不到 32。
-	for entry in row:
-		_style_tool_btn(entry[0], entry[2], entry[3])
 	var x: float = _ui._tool_row_left()
 	var h: float = _ui._tool_btn_h()
 	var top: float = _ui._tool_btn_top()
+	var gap: float = _ui._tool_btn_gap()
 	for entry in row:
-		var b: Button = entry[0]
+		var b = entry[0]
 		var w: int = entry[1]
-		b.custom_minimum_size = Vector2(w, h)
-		b.size = Vector2(w, h)
-		b.position = Vector2(x, top)
-		x += w + _ui._tool_btn_gap()
+		if is_instance_valid(b):
+			# 先刷样式（含字号）再定几何：字号会改变按钮的最小尺寸，若先设 size，
+			# 它会被 clamp 到「旧字号」的 min —— 触屏档 48 切回桌面档时高度就僵在 ~40 回不到 32。
+			_style_tool_btn(b, entry[2], entry[3])
+			b.custom_minimum_size = Vector2(w, h)
+			b.size = Vector2(w, h)
+			b.position = Vector2(x, top)
+		x += float(w) + gap
 	# T0：按钮簇搬进状态栏后必须**画在深色底条之上**。
 	# 底条 `StatusBar` 建在 ContentLayer 里（与静态节点同 z，靠树序压在上面），
 	# 按钮若留在 GamePage 的静态树里就会被整条盖住、还点不到（底条 mouse_filter 是 STOP）。
@@ -48,14 +60,53 @@ func _style_game_tool_buttons() -> void:
 	_ensure_tool_buttons_on_top(row)
 
 
-# 把三颗工具按钮挪到内容层末尾（幂等：已在该层就只做一次 move_child）。
+# 「音效」开关：M2 新增的第 2 格。惰性创建（幂等），交给本文件统一样式与几何。
+# 语义：按下 = 有声（与 Sfx 的 _muted 相反），开态走 _style_tool_btn 的 toggle 蓝实底，
+# 与「显示提示」同一套视觉语言 —— 玩家一眼能看出这个开关现在是开是关。
+func _ensure_sfx_button() -> void:
+	if is_instance_valid(_ui.sfx_btn):
+		return
+	var layer: Control = _ui._layer(0)
+	if layer == null:
+		return
+	var b := Button.new()
+	b.name = "SfxBtn"
+	b.text = "音效"
+	b.toggle_mode = true
+	b.focus_mode = Control.FOCUS_NONE
+	b.tooltip_text = "音效开 / 关（桌面快捷键 M）"
+	b.toggled.connect(_on_sfx_toggled)
+	layer.add_child(b)
+	_ui.sfx_btn = b
+	_sync_sfx_button()
+
+
+func _on_sfx_toggled(on: bool) -> void:
+	_ui.set_sfx_muted(not on)
+	# 打开时给一声（玩家能确认「刚才确实开了」）；关掉时总线已静音，不会响
+	if on:
+		_ui.ui_sfx.play_click()
+
+
+# 唯一同步点：Sfx 的 _muted → 按钮的按下态。用 no_signal 回写，避免再次触发 toggled
+func _sync_sfx_button() -> void:
+	if not is_instance_valid(_ui.sfx_btn) or _ui.ui_sfx == null:
+		return
+	_ui.sfx_btn.set_pressed_no_signal(not _ui.ui_sfx.is_muted())
+	_ui.sfx_btn.tooltip_text = "音效已关闭（点一下或按 M 恢复）" if _ui.ui_sfx.is_muted() \
+		else "音效开 / 关（桌面快捷键 M）"
+
+
+# 把五颗工具按钮挪到内容层末尾（幂等：已在该层就只做一次 move_child）。
 # 位置是相对坐标，ContentLayer 是满屏零偏移的 Control，所以搬完几何不变。
 func _ensure_tool_buttons_on_top(row: Array) -> void:
 	var layer: Control = _ui._layer(0)
 	if layer == null:
 		return
 	for entry in row:
-		var b: Button = entry[0]
+		var b = entry[0]
+		if not is_instance_valid(b):
+			continue
 		if b.get_parent() != layer:
 			b.reparent(layer, false)
 		layer.move_child(b, -1)

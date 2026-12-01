@@ -94,23 +94,22 @@ func _build_mini_card_button(card, custom_valence) -> Button:
 
 
 # ============================================================
-# 八之三、手牌「按序 ⇅」按钮（P7）
+# 八之三、手牌「重排 ⇅」按钮（P7 → M2 并入状态栏按钮簇）
 # ============================================================
-# 只在「玩家手动拖拽过 + 当前可操作」时出现，是手动排列模式唯一的出口。
-# 位置 (338,558) = 工具行（显示提示 / 帮助 / 退出游戏）左侧同一基线：
-# 手动排列模式下整行变成 [按序 ⇅][显示提示][帮助][退出游戏]，间距与高度完全一致；
-# 上不压 CardInfoLabel（底边 526）、下不压 ActionPanel（顶边 599）。
+# 语义：按原子序数升序重排手牌（恢复自动排序）。只有「玩家手动拖过的顺序」才谈得上恢复，
+# 所以它在自动排列模式下是**禁用**（暗一档）而不是消失 —— M2 起它是状态栏五格里固定的第 1 格，
+# 时有时无会让整簇左右跳动。
+# 位置与样式由 ToolRow._style_game_tool_buttons() 统一摆（簇第 1 格 700..776），
+# 这里只负责「建节点 + 接回调」，不再自己算几何、不再自己写字号。
 func _build_hand_reorder_button() -> void:
 	if not _ui.game_page or is_instance_valid(_ui._reorder_btn):
 		return
-	var b = _ui._mkb("按序 ⇅", _on_hand_reorder, false)
+	var b = _ui._mkb("重排 ⇅", _on_hand_reorder, true)
 	b.name = "HandReorderBtn"
-	b.custom_minimum_size = Vector2(_ui.REORDER_BTN_W, _ui._tool_btn_h())
-	b.size = Vector2(_ui.REORDER_BTN_W, _ui._tool_btn_h())
+	b.custom_minimum_size = Vector2(_ui.TOOL_BTN_W_REORDER, _ui._tool_btn_h())
+	b.size = Vector2(_ui.TOOL_BTN_W_REORDER, _ui._tool_btn_h())
 	b.position = Vector2(_ui._reorder_btn_left(), _ui._tool_btn_top())
-	b.add_theme_font_size_override("font_size", _ui._touch_fs(14, 4))
-	b.tooltip_text = "按原子序数升序重新排列手牌（恢复自动排序）"
-	b.visible = false
+	b.tooltip_text = "按原子序数升序重新排列手牌（拖拽过手牌后才可用）"
 	_ui._layer(0).add_child(b)
 	_ui._reorder_btn = b
 
@@ -121,8 +120,9 @@ func _update_hand_reorder_button() -> void:
 	var cp = null
 	if _ui.game_manager != null:
 		cp = _ui.game_manager.get_current_player()
-	# AI 回合 / 自动排列模式下没有「恢复自动排序」可言 → 直接隐藏
-	_ui._reorder_btn.visible = cp != null and not cp.is_ai and cp.hand_manual_order and _ui._can_reorder_hand()
+	# AI 回合 / 自动排列模式（没拖过）下没有「恢复自动排序」可言 → 置灰不可点
+	var usable: bool = cp != null and not cp.is_ai and cp.hand_manual_order and _ui._can_reorder_hand()
+	_ui._reorder_btn.disabled = not usable
 
 
 func _on_hand_reorder() -> void:

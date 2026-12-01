@@ -154,7 +154,8 @@ var _drag_grab: Vector2 = Vector2.ZERO  # 抓取点相对牌左上角的偏移
 var _drag_ghost: Control = null         # 跟手的幽灵牌
 var _drag_line: ColorRect = null        # 插入位置指示线
 var _drag_suppress_click: bool = false  # 拖拽刚结束 → 吞掉 Button 补发的 pressed
-var _reorder_btn: Button = null         # 「按序」按钮（仅在手动排列模式下可见）
+var _reorder_btn: Button = null         # 「重排 ⇅」按钮（状态栏第 1 格，仅在手动排列模式下可用）
+var sfx_btn: Button = null              # 「音效」开关（状态栏第 2 格，M2）
 var _reorder_tip: String = ""           # 一次性提示：重排完成后显示在下方信息栏
 var _card_info_backup: String = ""      # hover 详情覆盖前的信息栏文本
 var _card_info_detail_shown: bool = false  # 信息栏当前是否在显示 hover 详情
@@ -1590,6 +1591,10 @@ func _reorder_btn_left() -> float:
 	return ui_touch._reorder_btn_left()
 
 
+func _sfx_btn_left() -> float:
+	return ui_touch._sfx_btn_left()
+
+
 # 教程第零关「按钮区」高亮框：工具行 bbox 外扩 TOOL_ROW_HL_PAD
 # （DESKTOP 时与 TOOL_ROW_HL_POS / TOOL_ROW_HL_SIZE 逐值相等，见 verify_touch_ui）
 func _tool_row_hl_rect() -> Rect2:
@@ -1682,18 +1687,31 @@ func _collect_buttons(root: Node) -> Array:
 # 几何：运行期以本节常量为准（Main.tscn 的 offset 只是编辑器预览，两边保持同步）。
 # T0 起底部工具行退役 —— 那一条 (y 558..590) 现在是手牌带，提示 / 帮助 / 退出
 # 并入**顶部状态栏右端**（目标稿 v7 的右上角按钮簇）：y 12..48、右边界 1136。
-# 状态栏文字宽度上限 824（x 16..840）在这里卡住，文字与按钮簇不会互压，
-# 状态栏也成为这三颗按钮的唯一入口。
+# M2 起这一簇从 3 格扩到 **5 格**：重排 ⇅ / 音效 / 显示提示 / 帮助 / 退出游戏。
+#   前两格是 M2 新增（「重排 ⇅」原先是簇左边单飞的「按序 ⇅」，现在并进簇第 1 格；
+#   「音效」是全新节点，Sfx 静音状态的第二个入口）。右三颗的 x 一分未变：
+#     重排 700..776 ｜ 音效 784..848 ｜ 提示 856..964 ｜ 帮助 972..1044 ｜ 退出 1052..1136
+# 状态栏文字宽度上限 676（x 16..692）在这里卡住，文字与按钮簇不会互压，
+# 状态栏也成为这五颗按钮的唯一入口。
+#
+# 格子宽度不是拍脑袋：`button` 样式的左右 content_margin 各 10 → 最小宽 = 文字宽 + 20。
+# 实测（14 / 16 / 18 号字）：重排 ⇅ 66 / 73 / 79 ｜ 音效 48 / 52 / 56 ｜ 显示提示 76 / 84 / 92。
+# 触屏档字号取 +2（16 号），所以「重排 ⇅」至少要 73 → 给 76；「音效」给 64。
 const TOOL_BTN_TOP := 12           # 状态栏 60 高：12 + 36 + 12 = 60，正好居中
 const TOOL_BTN_H := 36
 const TOOL_BTN_GAP := 8
 const TOOL_BTN_RIGHT := 1136       # 画布 1152 留 16px
+const TOOL_BTN_W_REORDER := 76     # 重排 ⇅（2 字 + 箭头）
+const TOOL_BTN_W_SFX := 64         # 音效（2 字）
 const TOOL_BTN_W_HINT := 108
 const TOOL_BTN_W_HELP := 72
 const TOOL_BTN_W_QUIT := 84
-const TOOL_ROW_LEFT := TOOL_BTN_RIGHT - (TOOL_BTN_W_HINT + TOOL_BTN_W_HELP + TOOL_BTN_W_QUIT + TOOL_BTN_GAP * 2)
-const REORDER_BTN_W := 112
-const REORDER_BTN_LEFT := TOOL_ROW_LEFT - TOOL_BTN_GAP - REORDER_BTN_W
+const TOOL_ROW_LEFT := TOOL_BTN_RIGHT - (TOOL_BTN_W_REORDER + TOOL_BTN_W_SFX
+		+ TOOL_BTN_W_HINT + TOOL_BTN_W_HELP + TOOL_BTN_W_QUIT + TOOL_BTN_GAP * 4)
+# 兼容名：M2 前「按序 ⇅」是簇外单飞，宽 112、左界 = 簇左 - 间距 - 宽；现在它并入簇第 1 格
+const REORDER_BTN_W := TOOL_BTN_W_REORDER
+const REORDER_BTN_LEFT := TOOL_ROW_LEFT
+const SFX_BTN_LEFT := TOOL_ROW_LEFT + TOOL_BTN_W_REORDER + TOOL_BTN_GAP
 # 教程第零关「按钮区」高亮框：工具行 bbox 外扩 6px（_level0_ui_steps 直接引用）
 const TOOL_ROW_HL_PAD := 6
 const TOOL_ROW_HL_POS := Vector2(TOOL_ROW_LEFT - TOOL_ROW_HL_PAD, TOOL_BTN_TOP - TOOL_ROW_HL_PAD)
@@ -1708,6 +1726,12 @@ func _style_game_tool_buttons() -> void:
 
 func _style_tool_btn(b: Button, is_toggle: bool, danger: bool) -> void:
 	ui_tool._style_tool_btn(b, is_toggle, danger)
+
+
+# M2：「音效」开关的按下态跟 Sfx 的实际状态走 —— M 键 / 开始页设置卡 / 游戏页按钮
+# 三个入口改完都只落到 _sync_audio_page()，那里再转进来（见 pages/AudioPage.gd）
+func _sync_sfx_button() -> void:
+	ui_tool._sync_sfx_button()
 
 
 # -------- 以下方法已搬进 scripts/game/HintFlow.gd（Slice 3 纯搬运，这里只留同名转发） --------

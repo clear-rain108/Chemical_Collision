@@ -56,13 +56,22 @@ func _tool_btn_gap() -> float:
 	return float(_ui.TOUCH_TOOL_BTN_GAP) if _ui._touch_ui else float(_ui.TOOL_BTN_GAP)
 
 
-# 工具行左边界：右边界固定 820，间距变宽 → 左边界自动左移（教程高亮框跟着走）
+# 工具行左边界：右边界固定 1136，间距变宽 → 左边界自动左移（教程高亮框跟着走）
+# M2 起含 5 格：重排 ⇅ / 音效 / 显示提示 / 帮助 / 退出游戏
 func _tool_row_left() -> float:
-	return _ui.TOOL_BTN_RIGHT - (_ui.TOOL_BTN_W_HINT + _ui.TOOL_BTN_W_HELP + _ui.TOOL_BTN_W_QUIT) - _tool_btn_gap() * 2.0
+	return _ui.TOOL_BTN_RIGHT - (_ui.TOOL_BTN_W_REORDER + _ui.TOOL_BTN_W_SFX
+			+ _ui.TOOL_BTN_W_HINT + _ui.TOOL_BTN_W_HELP + _ui.TOOL_BTN_W_QUIT
+			+ _tool_btn_gap() * 4.0)
 
 
+# 「重排 ⇅」= 簇第 1 格（M2 前它是簇外单飞：簇左 - 间距 - 112）
 func _reorder_btn_left() -> float:
-	return _tool_row_left() - _tool_btn_gap() - _ui.REORDER_BTN_W
+	return _tool_row_left()
+
+
+# 「音效」= 簇第 2 格
+func _sfx_btn_left() -> float:
+	return _tool_row_left() + float(_ui.TOOL_BTN_W_REORDER) + _tool_btn_gap()
 
 
 # 教程第零关「按钮区」高亮框：工具行 bbox 外扩 TOOL_ROW_HL_PAD
@@ -200,10 +209,12 @@ func _reposition_reorder_button() -> void:
 	if not is_instance_valid(_ui._reorder_btn):
 		return
 	var h: float = _tool_btn_h()
-	_ui._reorder_btn.custom_minimum_size = Vector2(_ui.REORDER_BTN_W, h)
-	_ui._reorder_btn.size = Vector2(_ui.REORDER_BTN_W, h)
+	_ui._reorder_btn.custom_minimum_size = Vector2(_ui.TOOL_BTN_W_REORDER, h)
+	_ui._reorder_btn.size = Vector2(_ui.TOOL_BTN_W_REORDER, h)
 	_ui._reorder_btn.position = Vector2(_reorder_btn_left(), _tool_btn_top())
-	_ui._reorder_btn.add_theme_font_size_override("font_size", _touch_fs(14, 4))
+	# 字号与其余四格同为 +2（16 号）：「重排 ⇅」在 18 号要 79px，76 的格子塞不下，
+	# 会被 Button 的最小尺寸顶宽 3px → 压到右边的「音效」上。
+	_ui._reorder_btn.add_theme_font_size_override("font_size", _touch_fs(14, 2))
 
 
 # 开始页开关的文字 / 按下态跟随 _touch_ui（命令行强制开启时也显示「开」）

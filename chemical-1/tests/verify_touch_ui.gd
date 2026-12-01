@@ -69,8 +69,9 @@ func _test_desktop_baseline(scene) -> void:
 	_check(_approx(scene._tool_btn_h(), scene.TOOL_BTN_H), "桌面：工具按钮高 = TOOL_BTN_H(36)")
 	_check(_approx(scene._tool_btn_top(), scene.TOOL_BTN_TOP), "桌面：工具按钮顶 = TOOL_BTN_TOP(12，状态栏内)")
 	_check(_approx(scene._tool_btn_gap(), scene.TOOL_BTN_GAP), "桌面：工具按钮间距 = TOOL_BTN_GAP(8)")
-	_check(_approx(scene._tool_row_left(), scene.TOOL_ROW_LEFT), "桌面：按钮簇左界 = TOOL_ROW_LEFT(856)")
-	_check(_approx(scene._reorder_btn_left(), scene.REORDER_BTN_LEFT), "桌面：按序按钮左界 = REORDER_BTN_LEFT(736)")
+	_check(_approx(scene._tool_row_left(), scene.TOOL_ROW_LEFT), "桌面：按钮簇左界 = TOOL_ROW_LEFT(700，五格)")
+	_check(_approx(scene._reorder_btn_left(), scene.REORDER_BTN_LEFT), "桌面：重排按钮左界 = REORDER_BTN_LEFT(700，簇第 1 格)")
+	_check(_approx(scene._sfx_btn_left(), scene.SFX_BTN_LEFT), "桌面：音效按钮左界 = SFX_BTN_LEFT(784，簇第 2 格)")
 	var hl: Rect2 = scene._tool_row_hl_rect()
 	_check(hl.position.is_equal_approx(scene.TOOL_ROW_HL_POS) and hl.size.is_equal_approx(scene.TOOL_ROW_HL_SIZE),
 		"桌面：教程高亮框与 TOOL_ROW_HL_POS / SIZE 逐值相等（函数与常量同源）")
@@ -81,14 +82,16 @@ func _test_desktop_baseline(scene) -> void:
 
 
 # ---------------- 2. 触控尺寸：工具按钮簇 ----------------
-# 右界固定 1136（画布 1152 留 16px），间距变宽 → 左界自动左移；108+72+84 + 12*2 = 288
+# 右界固定 1136（画布 1152 留 16px），间距变宽 → 左界自动左移
+# M2 五格：76 + 64 + 108 + 72 + 84 + 12*4 = 452 → 左界 684（桌面档 700）
 func _test_touch_geometry(scene) -> void:
 	scene._touch_ui = true
 	_check(_approx(scene._tool_btn_h(), 48.0), "触屏：工具按钮高 36 → 48（≈32dp）")
 	_check(_approx(scene._tool_btn_top(), 6.0), "触屏：工具按钮顶 12 → 6（48 高在 60 状态栏内居中）")
 	_check(_approx(scene._tool_btn_gap(), 12.0), "触屏：工具按钮间距 8 → 12（帮助 / 退出不再贴脸）")
-	_check(_approx(scene._tool_row_left(), 848.0), "触屏：右界固定 1136 → 左界 848")
-	_check(_approx(scene._reorder_btn_left(), 724.0), "触屏：「按序 ⇅」跟着左移，左界 724")
+	_check(_approx(scene._tool_row_left(), 684.0), "触屏：右界固定 1136 → 左界 684（五格 + 4 个 12 间距）")
+	_check(_approx(scene._reorder_btn_left(), 684.0), "触屏：「重排 ⇅」是簇第 1 格，左界也是 684")
+	_check(_approx(scene._sfx_btn_left(), 772.0), "触屏：「音效」跟着左移，左界 772")
 
 	scene._style_game_tool_buttons()
 	var hint: Button = scene.hint_button
@@ -128,6 +131,10 @@ func _test_touch_geometry(scene) -> void:
 
 	# 教程高亮框必须跟着放大，否则教程第零关的框只圈住半行
 	var hl: Rect2 = scene._tool_row_hl_rect()
+	_check(hl.encloses(Rect2(scene._reorder_btn.position, scene._reorder_btn.size)),
+		"触屏：教程高亮框完整包住「重排 ⇅」")
+	_check(hl.encloses(Rect2(scene.sfx_btn.position, scene.sfx_btn.size)),
+		"触屏：教程高亮框完整包住「音效」")
 	_check(hl.encloses(Rect2(hint.position, hint.size)), "触屏：教程高亮框完整包住「显示提示」")
 	_check(hl.encloses(Rect2(help_b.position, help_b.size)), "触屏：教程高亮框完整包住「帮助」")
 	_check(hl.encloses(Rect2(quit_b.position, quit_b.size)), "触屏：教程高亮框完整包住「退出游戏」")

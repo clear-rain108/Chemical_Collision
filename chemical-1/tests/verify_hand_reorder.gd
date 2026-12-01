@@ -52,7 +52,7 @@ func _run():
 	# ---------- A. 默认仍是自动排列（回归锁） ----------
 	_check(not cp.hand_manual_order, "默认处于自动排列模式（hand_manual_order = false）")
 	_check(_is_sorted(cp.hand), "开局手牌按原子序数升序")
-	_check(scene._reorder_btn != null and not scene._reorder_btn.visible, "自动排列模式下「按序」按钮隐藏")
+	_check(scene._reorder_btn != null and scene._reorder_btn.disabled, "自动排列模式下「重排 ⇅」置灰（常驻可见，不点不生效）")
 
 	scene.call("_update_hand_buttons")
 	await process_frame
@@ -83,7 +83,7 @@ func _run():
 	_check(not is_instance_valid(scene._drag_ghost), "松手后幽灵牌已释放")
 	_check(not is_instance_valid(scene._drag_line), "松手后插入指示线已释放")
 	_check(scene._reorder_tip == "", "重排提示已被信息栏消费")
-	_check(scene._reorder_btn.visible, "手动排列模式下「按序」按钮出现")
+	_check(not scene._reorder_btn.disabled, "手动排列模式下「重排 ⇅」可点（拖乱之后才谈得上恢复）")
 
 	# ---------- C2. 桌面档：起拖 = 确认，没有「回退成点选」分支 ----------
 	_check(absf(scene._drag_arm_threshold() - 6.0) < 0.01
@@ -177,12 +177,12 @@ func _run():
 	var sig_after: String = scene.call("_hand_order_sig", cp)
 	_check(sig_before != sig_after, "手牌顺序变化 → 顺序签名变化（提示会随之作废）")
 
-	# ---------- K. 「按序」恢复 ----------
+	# ---------- K. 「重排 ⇅」恢复 ----------
 	scene.call("_on_hand_reorder")
 	await process_frame
-	_check(_is_sorted(cp.hand), "点「按序」后手牌恢复升序")
+	_check(_is_sorted(cp.hand), "点「重排 ⇅」后手牌恢复升序")
 	_check(not cp.hand_manual_order, "点「按序」后退回自动排列模式")
-	_check(not scene._reorder_btn.visible, "退回自动模式后「按序」按钮隐藏")
+	_check(scene._reorder_btn.disabled, "退回自动模式后「重排 ⇅」重新置灰")
 	_check(cp.hand.size() == n0 + (1 if new_card != null else 0), "全程未丢失手牌")
 
 	# ---------- L. 拖拽后的补发 pressed 被吞 ----------

@@ -404,16 +404,16 @@ tutorial · net` 的 22 个模块里（AI 策略更早拆到了 `AIPlayer.gd`）
 
 | 模块 | 文件 | 行数 | 职责 |
 |---|---|---|---|
-| root | `scripts/GameUI.gd` | 2189 | 门面：常量/字段/装配/`_refresh_ui`/`_process`/`_unhandled_input`/全部同名转发 |
+| root | `scripts/GameUI.gd` | 2274 | 门面：常量/字段/装配/`_refresh_ui`/`_process`/`_unhandled_input`/全部同名转发 |
 | theme | `ui/UITheme.gd` | 149 | 视觉常量、`panel_style(kind)`、`card_color()`（含 StyleBox 缓存） |
-| touch | `ui/TouchMetrics.gd` | 256 | 触屏档判定/几何与字号取值/运行时开关（`--touch-ui`） |
+| touch | `ui/TouchMetrics.gd` | 270 | 触屏档判定/几何与字号取值/运行时开关（`--touch-ui`） |
 | toast | `ui/Toast.gd` | 90 | 右栏信息 / 警告 toast |
 | router | `ui/PageRouter.gd` | 140 | `_show_*_page` / 页面淡入（切页音）/ 返回路由 |
 | motion | `ui/CardMotion.gd` | 212 | 幽灵牌飞行 / 小卡入场 / 发牌淡入（出牌 / 抽牌 / 弃牌音） |
 | hand | `ui/HandView.gd` | 1489 | 手牌渲染 / 重叠布局 / 悬停状态机 / 命中 / 拖拽重排 / 价态面板 / **AI 排程** |
-| tool | `ui/ToolRow.gd` | 113 | 提示/帮助/退出三按钮样式与几何归一 |
-| table | `ui/TableArea.gd` | 317 | 顶部状态栏 + 桌面文案（含「（投票认定）」标记）+ 桌面小卡槽 |
-| side | `ui/SidePanels.gd` | 342 | 桌面小卡 / 日志面板 / 规则提醒 / 「按序 ⇅」 |
+| tool | `ui/ToolRow.gd` | 183 | 五按钮（重排 ⇅ / 音效 / 提示 / 帮助 / 退出）样式与几何归一 + `SfxBtn` 创建与同步 |
+| table | `ui/TableArea.gd` | 408 | 顶部状态栏 + 桌面文案（含「（投票认定）」标记）+ 牌桌框 / 桌面小卡槽 |
+| side | `ui/SidePanels.gd` | 352 | 牌库堆 / 日志面板 / 规则提醒 / 「重排 ⇅」（`HandReorderBtn`） |
 | action | `ui/ActionPanel.gd` | 527 | 操作面板 + 出牌步骤流按钮（配不平时转「质疑投票」） |
 | hint | `game/HintFlow.gd` | 99 | 提示按钮 → `HintAdvisor` → 自动选牌 + 说明 |
 | flow | `game/GameFlow.gd` | 519 | 开局 / 交互回调 / 结果处理 / 步骤重置 / AI 定时器落地 |
@@ -673,7 +673,7 @@ HelpPage (Control, full rect, visible=false)
 | 落点 | 鼠标 x 落在某张牌中点左侧 → 插入该牌之前；全在右侧 → 末尾（`_insert_slot_at` / `_slot_x`，用 `base_pos` 静止坐标） | 用静止坐标而不是当前 `position`，否则落下补间未走完时指示线会漂 |
 | 落库 | `PlayerInfo.move_card(from, to)` = `remove_at` + `insert`，成功即 `hand_manual_order = true`；`to = slot - 1 if slot > from` | 越界 / 原地不动返回 false → 不重绘；松手在容器外（`in_zone == false`）丢弃本次拖拽 |
 | 自动排序失效 | `sort_hand_by_atomic_number()` 在 `hand_manual_order` 为 true 时直接返回 | `GameManager`（抽牌后）与 `TutorialController` 的既有调用点无需改动，自动全部跳过 |
-| 恢复按序 | 手牌区下方「按序 ⇅」按钮（`_reorder_btn`，仅手动模式可见）→ `sort_hand_by_atomic_number(true)` | `force=true` 是唯一能打断手动顺序的入口，排完标志复位回自动模式 |
+| 恢复按序 | 工具行第 1 格「重排 ⇅」（`_reorder_btn`，常驻可见、手动模式之外**置灰**）→ `sort_hand_by_atomic_number(true)` | `force=true` 是唯一能打断手动顺序的入口，排完标志复位回自动模式；M2 起按钮不再显隐（否则整簇会左右平移 84px），`disabled` 才是「现在没得按」的表达 |
 | 禁用场景 | `_can_reorder_hand()`：教程关（`tutorial_level > 0` 或 `tutorial_level0_phase > 0`，含第零关练习阶段）/ `step_mode` 非 0、3 / 非玩家回合 / 页面不可见 | 教程引导高亮框按固定坐标绘制，拖牌会让提示错位 |
 
 **坑：`selected_indices` 是索引，顺序一变就全部失效。**
@@ -830,17 +830,20 @@ _update_hand_buttons()    → ① _selected_cards(cp)：遍历 selected_indices�
 Li+Na→族炸 / Fe+Co+Ni→顺序）、预览只读与幂等、被拒时手牌不变且原因非空、**被拒原因按真实牌型报**
 （含「牌不够大 / 原子序数和」且不含「不一致」；界面层点按钮后 `CardInfoLabel` 同步），以及界面入口真能出牌。
 
-### 游戏页工具按钮（提示 / 帮助 / 退出，P11）
+### 游戏页工具按钮（重排 ⇅ / 音效 / 提示 / 帮助 / 退出，P11 → M2）
 
-这三颗按钮是 `GamePage` 里**唯一点名存在**的原生 `Button`（`Main.tscn` 只给了 `text`），
-一直没人接管主题，于是画的是引擎默认主题（灰底 / 4px 圆角 / 无描边 / 无阴影），
-与页面其余部分两套语言。P11 起由 `GameUI.gd` §八之四接管：
+这一行最初只有三颗（提示 / 帮助 / 退出），它们是 `GamePage` 里**唯一点名存在**的原生 `Button`
+（`Main.tscn` 只给了 `text`），一直没人接管主题，于是画的是引擎默认主题（灰底 / 4px 圆角 /
+无描边 / 无阴影），与页面其余部分两套语言。P11 起由 `GameUI.gd` §八之四接管；M2 按目标稿 v7
+把这一簇从 **3 格扩到 5 格**：`重排 ⇅` 归队（原先是簇左边单飞的「按序 ⇅」）+ 新增 `音效` 开关。
 
 | 函数 | 职责 |
 |---|---|
 | `_style_game_tool_buttons()` | `_setup_pages()` 尾部调用：先按常量排几何（`[button, width]` 表），再逐颗上样式 |
 | `_style_tool_btn(b, is_toggle, danger)` | 单颗按钮的 6 个状态项全覆盖；`is_toggle` → 开态蓝实底，`danger` → 暖红悬停/按下 |
 | `_attach_btn_motion(b)` | 从 `_mkb()` 尾部抽出的公共接线（pivot 居中 + `resized` 校正 + hover/press 缩放） |
+| `_ensure_sfx_button()` | M2：惰性建 `SfxBtn`（幂等），toggle + `focus_mode = NONE`，挂 `ContentLayer` |
+| `_sync_sfx_button()` | M2：`Sfx._muted` → 按钮的按下态，**唯一同步点**（`set_pressed_no_signal` 回写，避免自触发） |
 
 | 状态 | 取值 |
 |---|---|
@@ -851,18 +854,54 @@ Li+Na→族炸 / Fe+Co+Ni→顺序）、预览只读与幂等、被拒时手牌�
 | `disabled` | 同色 35% 透明 |
 | `focus` | `StyleBoxEmpty`（否则点击后跳出默认白焦点环） |
 
-几何由常量**推导**而非写死：`TOOL_BTN_TOP/H/GAP/RIGHT` + 三档宽度 →
-`TOOL_ROW_LEFT`、`REORDER_BTN_LEFT`（「按序 ⇅」并进同一簇）、`TOOL_ROW_HL_*`（教程高亮框）。
+几何由常量**推导**而非写死：`TOOL_BTN_TOP/H/GAP/RIGHT` + 五档宽度 →
+`TOOL_ROW_LEFT`、`REORDER_BTN_LEFT`（= 簇左界）、`SFX_BTN_LEFT`、`TOOL_ROW_HL_*`（教程高亮框）。
 
-**T0 起这三颗按钮搬进了顶部状态栏**（目标稿 v7）：`TOOL_BTN_TOP=12` / `H=36` / `GAP=8`，
-右界 `TOOL_BTN_RIGHT=1136`（画布右侧留 16px）→ 簇左界 856，「按序 ⇅」接在它左边 736。
-状态栏文字（`status_bar_label`）宽度收到 824 并开 `OVERRUN_TRIM_ELLIPSIS`，压不到簇。
+| 槽位 | 节点 | 建立者 | 宽度 | x 区间（桌面档） |
+|---|---|---|---|---|
+| 1 | `重排 ⇅`（`HandReorderBtn`） | `SidePanels._build_hand_reorder_button()`（`_mkb`） | `TOOL_BTN_W_REORDER` 76 | 700..776 |
+| 2 | `音效`（`SfxBtn`） | `ToolRow._ensure_sfx_button()`（M2 新建） | `TOOL_BTN_W_SFX` 64 | 784..848 |
+| 3 | `显示提示`（`hint_button`，toggle） | `Main.tscn` | `TOOL_BTN_W_HINT` 108 | 856..964 |
+| 4 | `帮助`（`help_btn`） | `Main.tscn` | `TOOL_BTN_W_HELP` 72 | 972..1044 |
+| 5 | `退出游戏`（`quit_button`，danger） | `Main.tscn` | `TOOL_BTN_W_QUIT` 84 | 1052..1136 |
+
+**T0 起这一行搬进了顶部状态栏**（目标稿 v7）：`TOOL_BTN_TOP=12` / `H=36` / `GAP=8`，
+右界 `TOOL_BTN_RIGHT=1136`（画布右侧留 16px）。**M2 起簇左界 856 → 700**：
+`1136 − (76+64+108+72+84 + 8×4) = 700` —— 右三颗的 x（856 / 972 / 1052）一分未变，
+只有簇向左长了两格，所以这是一次「只往左加宽」的改动，右侧与状态栏右沿的留白完全不动。
+状态栏文字（`status_bar_label`）宽度同步收到 **676**（`x 16..692`，与簇之间留 8px），
+并开 `OVERRUN_TRIM_ELLIPSIS`，压不到簇。676 不是拍的：最坏一条状态栏文案
+（`▶ 玩家1 (人机)❄⏸ 手牌 8/8 ｜ 牌库 92 ｜ 桌面: 电脑玩家2 打出 化合物 ｜ 模式 族炸混战`）
+在 16 号字下实测正好 676px —— 再窄就得上省略号，再宽就压到「重排 ⇅」上。
 原先 y=558 那一行整行让给了手牌带（`HAND_TOP=490`，牌面 510..628，悬停上浮 20 仍在带内）。
+
+> **格子宽度是量出来的，不是估的**：`button` 样式的左右 `content_margin` 各 10 →
+> 按钮最小宽 = 文字宽 + 20。实测 14 / 16 / 18 号字下「重排 ⇅」= 66 / 73 / 79、
+> 「音效」= 48 / 52 / 56。触屏档字号 +2（16 号）取 73 / 52 → 定 76 / 64（各留 3 / 12px 余量）。
+> 这里有个坑：`_style_tool_btn` 给触屏档的字号是 `_touch_fs(14, +4)` = 18 号（旧值），
+> 18 号的「重排 ⇅」要 79px > 76 的单元格，Button 会被最小宽反推、**顶着下一格**。
+> 所以这一簇的字号增量统一收窄到 **+2**，与 76 / 64 的单元格宽自洽。
+>
+> **「重排 ⇅」从「显隐」改成「置灰」**：它现在是固定第 1 格，若按手动排列模式显隐，
+> 一出现 / 一消失整簇就要左右平移 84px（玩家的肌肉记忆全废）。改为常驻可见 +
+> `disabled = not (手牌是本人的 && 手动排列 && 可重排)`：灰掉的正是「现在没得按」的那一半，
+> 位置一动不动。`_update_hand_reorder_button()` 只改 `disabled`，`verify_hand_reorder` 三条断言
+> （初始 / 拖乱后 / 恢复后）跟着改成查 `disabled`。
+>
+> **「音效」的语义是「按下 = 有声」**（与 `Sfx._muted` 相反，与「显示提示」蓝实底 = 正在提示同语言），
+> 三个入口（游戏页按钮 / `M` 键 / 开始页设置卡）都只在 `AudioPage._sync_audio_page()` 收口 ——
+> 那里**先**调 `_sync_sfx_button()` **再**判 `page() == null` 提前返回，否则「从没打开过音频页」
+> 的这局里，按钮会永远停在旧状态（`verify_tool_buttons._test_sfx_toggle()` 走完
+> 按钮 → M 键 → 按钮 的闭环）。另外 `user://settings.cfg` 跨运行持久，测试开局先归一到「有声」，
+> 收尾也停在「有声」，不把脏状态留给下一次。
 
 > 搬进状态栏后必须注意**叠放顺序**：深色底条 `StatusBar` 是 `ContentLayer` 里的 ColorRect
 > （与该层同 z、靠树序压住静态节点），按钮若留在 GamePage 静态树里就会被整条盖住，还点不到
-> （底条 `mouse_filter` 是 STOP）。所以 `_style_game_tool_buttons()` 末尾把三颗按钮
-> `reparent` 到 `ContentLayer` 末尾；`verify_tool_buttons._test_render_order()` 断言这件事。
+> （底条 `mouse_filter` 是 STOP）。所以 `_style_game_tool_buttons()` 末尾把五颗按钮
+> `reparent` 到 `ContentLayer` 末尾（`_ensure_tool_buttons_on_top()`，逐颗 `move_child(-1)`，
+> 幂等）；`verify_tool_buttons._test_render_order()` 断言「同层 + 树序在底条之后 + 本体 STOP」，
+> `_test_entry_chain()` 另外补一条「重排 ⇅ 也在 ContentLayer」—— 它由 `SidePanels` 建，
+> 是这一簇里唯一可能漏搬的一颗。
 
 > 为什么 6 个状态项都要覆盖：Godot 的 `hover` / `pressed` / `disabled` / `focus` 是**独立主题项**，
 > 只改 `normal` 时真实鼠标一停上去就会掉回默认深灰主题（同一坑在 `_build_card_button()` 也踩过）。
@@ -1240,8 +1279,8 @@ static func resolve_touch_profile(is_mobile: bool, args: Array) -> bool:
 
 | 项 | 桌面 | 触屏 | 备注 |
 |----|------|------|------|
-| 工具行（提示 / 帮助 / 退出） | 32 高，gap 10，top 558 | **48 / 20 / 542** | 右界固定 820，左界 460 → 440；48 高仍夹在信息栏(底 526)与出牌区(顶 599)之间 |
-| 「按序 ⇅」 | 与工具行同行，左界 338 | 左界 308 | 跟着工具行左移 |
+| 工具行（重排 ⇅ / 音效 / 提示 / 帮助 / 退出） | 36 高，gap 8，top 12，左界 700 | **48 / 12 / 6 / 684** | 右界固定 1136；字号只 +2（16 号）—— +4（18 号）时「重排 ⇅」最小宽 79 > 单元格 76，会把整簇顶宽 |
+| 「重排 ⇅」/「音效」 | 簇内第 1 / 2 格，宽 76 / 64 | 同宽（只跟着整簇左移） | 簇左界只在 `_tool_row_left()` 里算一次，五格共用 |
 | 出牌区按钮 `_mkb` | 45 高 / 字号 16 | **48 / 18** | 48 ≈ 32dp；下沿贴 644（旧值 58 会让面板下沿 657 从 648 画布下面出血 9px，见 §12.5） |
 | 卡牌字号（序/族/符号/名/价/质量） | 12 / 11 / 28 / 14 / 13 / 9 | **+2 / +2 / +4 / +3 / +2 / +3** | 统一走 `_touch_fs(base, bonus)` |
 | 开始页 / 帮助页 / 结算页 / 教学页按钮 | 各调用点手写 | 高度补到 ≥48，字号 +2 | `_apply_touch_sizing()` 构建后统一兜底 |

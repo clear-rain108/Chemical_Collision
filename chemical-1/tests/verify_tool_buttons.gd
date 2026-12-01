@@ -1,10 +1,12 @@
-# 验证游戏页工具按钮（显示提示 / 帮助 / 退出游戏）的美术统一 —— 方案 A + B1：
+# 验证游戏页工具按钮（重排 ⇅ / 音效 / 显示提示 / 帮助 / 退出游戏）的美术统一 —— 方案 A + B1：
 #   1) 样式接管：不再画引擎默认主题（normal / hover / pressed / disabled / focus 全自定义）
 #   2) 语义态：提示 toggle 的「开」= 主题蓝实底（原来开/关长得一模一样）；
-#      退出按钮只把 hover / pressed 转暖红，静止态仍与其它按钮同色
-#   3) 几何归一：等高 36、同基线 y=12（状态栏内）、间距 8、右边界对齐 x=1136；「按序 ⇅」并进同一行
-#   4) 教程第零关「按钮区」高亮框完整包住三颗按钮，且与常量同源
+#      音效 toggle 同理（按下 = 有声）；退出按钮只把 hover / pressed 转暖红，静止态仍与其它按钮同色
+#   3) 几何归一：等高 36、同基线 y=12（状态栏内）、间距 8、右边界对齐 x=1136；
+#      M2 起整簇 5 格（重排 ⇅ 76 / 音效 64 / 提示 108 / 帮助 72 / 退出 84），左界 700
+#   4) 教程第零关「按钮区」高亮框完整包住五颗按钮，且与常量同源
 #   5) 悬停缩放：pivot 居中 + 1.05（与 _mkb 共用 _attach_btn_motion）
+#   6) 「音效」开关与 Sfx 的静音状态双向同源（按钮 / M 键 / 开始页设置卡三个入口）
 extends SceneTree
 
 const STATES := ["normal", "hover", "pressed", "disabled"]
@@ -34,8 +36,11 @@ func _wait_meta_tween(node: Node, key: String) -> void:
 		guard += 1
 
 
-func _buttons(scene) -> Array:
+# M2：状态栏右端五格，顺序即视觉顺序（左 → 右）
+func _entries(scene) -> Array:
 	return [
+		["重排 ⇅", scene._reorder_btn],
+		["音效", scene.sfx_btn],
 		["显示提示", scene.hint_button],
 		["帮助", scene.help_btn],
 		["退出游戏", scene.quit_button],
@@ -55,7 +60,8 @@ func _run():
 	_test_geometry(scene)
 	_test_row_clearance(scene)
 	_test_render_order(scene)
-	_test_reorder_row(scene)
+	_test_entry_chain(scene)
+	_test_sfx_toggle(scene)
 	_test_tutorial_rect(scene)
 	await _test_motion(scene)
 
@@ -74,13 +80,17 @@ func _test_bind(scene) -> void:
 	_check(scene.hint_button.name == "HintButton" and scene.help_btn.name == "HelpBtn"
 			and scene.quit_button.name == "QuitButton",
 		"仍是 Main.tscn 的原节点（样式接管没有重建控件，信号不受影响）")
+	_check(scene.sfx_btn is Button and scene.sfx_btn.name == "SfxBtn",
+		"「音效」按钮已创建（M2：代码生成，SfxBtn）")
+	_check(scene._reorder_btn is Button and scene._reorder_btn.name == "HandReorderBtn",
+		"「重排 ⇅」按钮已创建（原「按序 ⇅」，M2 并入状态栏簇第 1 格）")
 
 
 # ---------------- 2. 样式接管 ----------------
 func _test_style_override(scene) -> void:
 	var base_bg: Color = scene._make_panel_style("button").bg_color
 	_check(base_bg.is_equal_approx(NORMAL_BG), "基准底色 = 出牌按钮的深蓝灰 #2C3E50")
-	for pair in _buttons(scene):
+	for pair in _entries(scene):
 		var nm: String = pair[0]
 		var b: Button = pair[1]
 		var n = b.get_theme_stylebox("normal")
@@ -173,39 +183,55 @@ func _test_semantic_states(scene) -> void:
 
 # ---------------- 5. 几何归一 ----------------
 func _test_geometry(scene) -> void:
+	var rb = scene._reorder_btn
+	var sb = scene.sfx_btn
 	var hb = scene.hint_button
 	var hh = scene.help_btn
 	var qb = scene.quit_button
 	var h: int = scene.TOOL_BTN_H
+	_check(rb.size.is_equal_approx(Vector2(scene.TOOL_BTN_W_REORDER, h)),
+		"重排 ⇅ %d×%d（实际 %s）" % [scene.TOOL_BTN_W_REORDER, h, str(rb.size)])
+	_check(sb.size.is_equal_approx(Vector2(scene.TOOL_BTN_W_SFX, h)),
+		"音效 %d×%d（实际 %s）" % [scene.TOOL_BTN_W_SFX, h, str(sb.size)])
 	_check(hb.size.is_equal_approx(Vector2(scene.TOOL_BTN_W_HINT, h)),
 		"提示 %d×%d（实际 %s）" % [scene.TOOL_BTN_W_HINT, h, str(hb.size)])
 	_check(hh.size.is_equal_approx(Vector2(scene.TOOL_BTN_W_HELP, h)),
 		"帮助 %d×%d（实际 %s）" % [scene.TOOL_BTN_W_HELP, h, str(hh.size)])
 	_check(qb.size.is_equal_approx(Vector2(scene.TOOL_BTN_W_QUIT, h)),
 		"退出 %d×%d（实际 %s）" % [scene.TOOL_BTN_W_QUIT, h, str(qb.size)])
-	_check(hb.position.y == scene.TOOL_BTN_TOP and hh.position.y == scene.TOOL_BTN_TOP
+	_check(rb.position.y == scene.TOOL_BTN_TOP and sb.position.y == scene.TOOL_BTN_TOP
+			and hb.position.y == scene.TOOL_BTN_TOP and hh.position.y == scene.TOOL_BTN_TOP
 			and qb.position.y == scene.TOOL_BTN_TOP,
-		"三颗按钮同一基线 y=%d（状态栏内垂直居中）" % scene.TOOL_BTN_TOP)
-	_check(is_equal_approx(hh.position.x, hb.position.x + hb.size.x + scene.TOOL_BTN_GAP),
-		"提示→帮助 间距 %d（实际 %.0f）"
-			% [scene.TOOL_BTN_GAP, hh.position.x - hb.position.x - hb.size.x])
-	_check(is_equal_approx(qb.position.x, hh.position.x + hh.size.x + scene.TOOL_BTN_GAP),
-		"帮助→退出 间距 %d（实际 %.0f）"
-			% [scene.TOOL_BTN_GAP, qb.position.x - hh.position.x - hh.size.x])
+		"五颗按钮同一基线 y=%d（状态栏内垂直居中）" % scene.TOOL_BTN_TOP)
+	# 逐个核对相邻间距：任一格宽变了、或谁插队了，都会在这里被抓到
+	var chain := [
+		["重排 ⇅", rb], ["音效", sb], ["显示提示", hb], ["帮助", hh], ["退出游戏", qb],
+	]
+	for i in range(chain.size() - 1):
+		var a: Button = chain[i][1]
+		var b: Button = chain[i + 1][1]
+		_check(is_equal_approx(b.position.x, a.position.x + a.size.x + scene.TOOL_BTN_GAP),
+			"%s→%s 间距 %d（实际 %.0f）"
+				% [chain[i][0], chain[i + 1][0], scene.TOOL_BTN_GAP,
+					b.position.x - a.position.x - a.size.x])
 	_check(is_equal_approx(qb.position.x + qb.size.x, scene.TOOL_BTN_RIGHT),
 		"右边界对齐 x=%d（画布 1152 留 16px）" % scene.TOOL_BTN_RIGHT)
-	_check(hb.text == "显示提示" and hh.text == "帮助" and qb.text == "退出游戏",
+	_check(is_equal_approx(rb.position.x, scene.TOOL_ROW_LEFT),
+		"整簇左界 = TOOL_ROW_LEFT(%d)（实际 %.0f）" % [scene.TOOL_ROW_LEFT, rb.position.x])
+	_check(hb.text == "显示提示" and hh.text == "帮助" and qb.text == "退出游戏"
+			and rb.text == "重排 ⇅" and sb.text == "音效",
 		"文本未被改写（只动样式和几何）")
 
 
 # ---------------- 6. 与相邻区块不重叠 ----------------
 # T0 起这条工具行在**顶部状态栏右端**（底部那一条 y 558..590 已让给手牌带）：
 # 位置约束从「夹在信息栏与出牌区之间」改成「整簇落在 0..60 的状态栏内、不吃状态栏文字」。
+# M2 起整簇 5 格（重排 ⇅ 打头）—— bbox 必须从第 1 格算起，否则「重排 / 音效」没人管。
 func _test_row_clearance(scene) -> void:
-	var hb = scene.hint_button
+	var rb = scene._reorder_btn
 	var qb = scene.quit_button
-	var row := Rect2(hb.position,
-			Vector2(qb.position.x + qb.size.x - hb.position.x, hb.size.y))
+	var row := Rect2(rb.position,
+			Vector2(qb.position.x + qb.size.x - rb.position.x, rb.size.y))
 	print("  工具按钮簇 bbox = %s" % str(row))
 	var bar := Rect2(Vector2.ZERO, Vector2(1152, 60))
 	_check(bar.encloses(row), "工具按钮簇完全落在状态栏内（%s ⊆ %s）" % [str(row), str(bar)])
@@ -244,7 +270,7 @@ func _test_render_order(scene) -> void:
 	if bar == null:
 		return
 	var bar_idx: int = bar.get_index()
-	for pair in _buttons(scene):
+	for pair in _entries(scene):
 		var nm: String = pair[0]
 		var b: Button = pair[1]
 		_check(b.get_parent() == layer, "%s 挂在 ContentLayer（与底条同层，才会按树序叠）" % nm)
@@ -256,22 +282,69 @@ func _test_render_order(scene) -> void:
 		_check(b.mouse_filter == Control.MOUSE_FILTER_STOP, "%s 本体可收点击" % nm)
 
 
-# ---------------- 7. 「按序 ⇅」并进同一行 ----------------
-func _test_reorder_row(scene) -> void:
+# ---------------- 7. 五格链：重排 ⇅ → 音效 → 提示 → 帮助 → 退出 ----------------
+# M2 的验收点：五格整整齐齐排成一簇（等高 / 同基线 / 等间距 / 右界锁死），
+# 且「重排 ⇅」默认置灰（自动排列模式下没有「恢复自动排序」可言），而不是时有时无。
+func _test_entry_chain(scene) -> void:
 	var rb = scene._reorder_btn
-	_check(rb is Button, "「按序 ⇅」按钮已创建")
+	_check(rb is Button, "「重排 ⇅」按钮已创建")
 	if not (rb is Button):
 		return
-	_check(rb.size.is_equal_approx(Vector2(scene.REORDER_BTN_W, scene.TOOL_BTN_H)),
-		"按序按钮与工具行等高 %d×%d（实际 %s）"
-			% [scene.REORDER_BTN_W, scene.TOOL_BTN_H, str(rb.size)])
+	_check(rb.size.is_equal_approx(Vector2(scene.TOOL_BTN_W_REORDER, scene.TOOL_BTN_H)),
+		"重排 ⇅ 与其余四格等高 %d×%d（实际 %s）"
+			% [scene.TOOL_BTN_W_REORDER, scene.TOOL_BTN_H, str(rb.size)])
 	_check(rb.position.y == scene.TOOL_BTN_TOP,
-		"按序按钮与工具行同一基线 y=%d" % scene.TOOL_BTN_TOP)
-	_check(is_equal_approx(scene.hint_button.position.x,
-			rb.position.x + rb.size.x + scene.TOOL_BTN_GAP),
-		"按序→提示 间距 %d" % scene.TOOL_BTN_GAP)
-	_check(rb.position.x >= 0.0, "按序按钮左界 %.0f 仍画布内" % rb.position.x)
-	_check(not rb.visible, "按序按钮默认隐藏（仍只在手动排列模式出现）")
+		"重排 ⇅ 与工具行同一基线 y=%d" % scene.TOOL_BTN_TOP)
+	_check(is_equal_approx(rb.position.x, scene.REORDER_BTN_LEFT),
+		"重排 ⇅ 左界 = REORDER_BTN_LEFT(%d)（实际 %.0f）"
+			% [scene.REORDER_BTN_LEFT, rb.position.x])
+	_check(rb.visible, "重排 ⇅ 常驻可见（M2：五格不随模式增减，整簇不会左右跳）")
+	_check(rb.disabled, "重排 ⇅ 默认置灰（自动排列模式下无处可「恢复」）")
+	_check(rb.tooltip_text != "", "重排 ⇅ 有 tooltip 说明何时可用")
+	_check(scene._reorder_btn.get_parent() == scene.get_node_or_null("GamePage/ContentLayer"),
+		"重排 ⇅ 也在 ContentLayer（与底条同层，才画得出来、点得到）")
+
+
+# ---------------- 7.5 「音效」开关与 Sfx 双向同源 ----------------
+# 三个入口（游戏页按钮 / M 键 / 开始页设置卡）改完都只落到 _sync_audio_page()；
+# 这里逐条走一遍，确保按钮的按下态不会停在旧值，也确保按下去真的改了 Sfx。
+func _test_sfx_toggle(scene) -> void:
+	var sb = scene.sfx_btn
+	_check(sb is Button, "「音效」按钮已创建")
+	if not (sb is Button):
+		return
+	_check(sb.toggle_mode, "音效是 toggle 按钮（开 / 关两态可辨）")
+	# 语义：按下 = 有声（蓝实底 = 开），与「显示提示」蓝实底 = 正在提示同一套语言。
+	# user://settings.cfg 跨运行持久，上一次跑留下的静音态会带进来 —— 先归一到「有声」再断言，
+	# 且这一个回合的收尾也停在「有声」，不会把脏状态写给下一次。
+	if scene.ui_sfx.is_muted():
+		scene.ui_sfx.set_muted(false, false)
+		scene._sync_sfx_button()
+	_check(not scene.ui_sfx.is_muted() and sb.button_pressed,
+		"归一到有声后按钮同步为蓝实底（pressed=%s muted=%s）"
+			% [str(sb.button_pressed), str(scene.ui_sfx.is_muted())])
+	_check(sb.get_theme_stylebox("pressed").bg_color.is_equal_approx(scene.START_C_ACCENT),
+		"音效开态 = 主题蓝实底（与「显示提示」同一套语义）")
+
+	# ① 点一下按钮（按下态翻成「关」）→ Sfx 静音
+	sb.button_pressed = false
+	_check(scene.ui_sfx.is_muted(), "点一下按钮 → Sfx 真的静音了")
+	_check(sb.tooltip_text.find("静音") >= 0 or sb.tooltip_text.find("关闭") >= 0,
+		"静音后 tooltip 提示怎么恢复（%s）" % sb.tooltip_text)
+
+	# ② M 键那条链（_toggle_mute_with_hint → _sync_audio_page → 按钮回写）→ 按钮跟着回到「开」
+	scene._toggle_mute_with_hint()
+	_check(not scene.ui_sfx.is_muted(), "M 键恢复有声")
+	_check(sb.button_pressed, "M 键恢复后按钮自动回到蓝实底（不再停在静音态）")
+
+	# ③ 再拨一轮：开关可反复拨，按钮 / Sfx 不脱节
+	sb.button_pressed = false
+	_check(scene.ui_sfx.is_muted(), "再点一次又静音（开关可反复拨）")
+	sb.button_pressed = true
+	_check(not scene.ui_sfx.is_muted(), "按回开态 → Sfx 同步取消静音")
+	_check(not scene.ui_sfx.is_muted() and sb.button_pressed,
+		"按钮与 Sfx 状态一致（pressed=%s muted=%s）"
+			% [str(sb.button_pressed), str(scene.ui_sfx.is_muted())])
 
 
 # ---------------- 8. 教程高亮框跟着走 ----------------
@@ -289,7 +362,7 @@ func _test_tutorial_rect(scene) -> void:
 	if not found:
 		return
 	print("  教程高亮框 = %s" % str(box))
-	for pair in _buttons(scene):
+	for pair in _entries(scene):
 		var nm: String = pair[0]
 		var b: Button = pair[1]
 		var r := Rect2(b.position, b.size)
