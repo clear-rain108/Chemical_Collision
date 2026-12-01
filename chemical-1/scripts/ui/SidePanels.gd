@@ -154,8 +154,8 @@ func _ensure_log_panel() -> void:
 	var page = _ui.log_label.get_parent()
 	if page == null:
 		return
-	# 记下 LogLabel 在 Main.tscn 里的设计位置：之后所有几何都从它推导，
-	# 折叠只改 LogLabel 的 y / 高度，不会把自己的基准挪掉
+	# 记下 LogLabel 在 Main.tscn 里的设计位置：之后所有几何都从它推导（只用 x，
+	# 抽屉下沿用 LOG_DRAWER_BOTTOM），折叠只改自己的高度，不会把基准挪掉
 	if not _ui.log_label.has_meta("home"):
 		_ui.log_label.set_meta("home", _ui.log_label.position)
 	var panel := Panel.new()
@@ -180,8 +180,13 @@ func _on_log_title_pressed() -> void:
 	_layout_log_panel()
 
 
-# 右栏日志几何的唯一出口：底板 / 标题条 / 正文一起算，「折叠」与「展开」只差正文高度。
-# 高度按「行数 × 行高」推（日志最多 MAX_LOG_LINES 行），不再写死 300px 让右栏空一大片。
+# 日志抽屉几何的唯一出口：底板 / 标题条 / 正文一起算，「折叠」与「展开」只差正文高度。
+# 高度按「行数 × 行高」推（日志最多 MAX_LOG_LINES 行），不再写死 300px 让抽屉空一大片。
+#
+# T0 起是**左下角抽屉**（目标稿 v7）：下沿固定 LOG_DRAWER_BOTTOM(466，让开「我的手牌:」)，
+# 向上生长；
+# home 只用它的 x（抽屉左边缘），y 由下沿反推 —— 折叠 / 展开时标题条跟着上移，
+# 底板永远贴着底边，不会像右栏那样「展开后长到屏幕外」。
 func _layout_log_panel() -> void:
 	if _ui.log_label == null or not is_instance_valid(_ui.log_label):
 		return
@@ -192,24 +197,29 @@ func _layout_log_panel() -> void:
 	var home: Vector2 = _ui.log_label.get_meta("home", _ui.log_label.position)
 	var panel_w: float = _ui.LOG_W + _ui.LOG_PANEL_PAD
 	var body_w: float = panel_w - _ui.LOG_TEXT_PAD - _ui.LOG_PANEL_PAD
+	# 正文高度上限 = min(设计上限, 抽屉可用高度) —— 展开再高也不越过「桌面: …」那一行
+	var chrome_h: float = _ui.LOG_PANEL_PAD * 2.0 + _ui.LOG_TITLE_H + _ui.LOG_BODY_GAP
+	var body_max: float = minf(_ui.LOG_CONTENT_MAX_H,
+			_ui.LOG_DRAWER_BOTTOM - _ui.LOG_DRAWER_TOP_MIN - chrome_h)
 	var body_h: float = _ui.LOG_CONTENT_MIN_H
 	if not _ui._log_collapsed:
 		# 先把宽度定下来，autowrap 的 Label 才能量出真实换行高度（长行折行时不会被裁）
-		_ui.log_label.size = Vector2(body_w, _ui.LOG_CONTENT_MAX_H)
+		_ui.log_label.size = Vector2(body_w, body_max)
 		var rows: int = maxi(_ui.log_lines.size(), 1)
 		var need: float = maxf(float(rows) * _log_line_h(), _ui.log_label.get_minimum_size().y)
-		body_h = clampf(need, _ui.LOG_CONTENT_MIN_H, _ui.LOG_CONTENT_MAX_H)
+		body_h = clampf(need, _ui.LOG_CONTENT_MIN_H, body_max)
 	var panel_h: float = _ui.LOG_PANEL_PAD + _ui.LOG_TITLE_H + _ui.LOG_PANEL_PAD
 	if not _ui._log_collapsed:
 		panel_h += _ui.LOG_BODY_GAP + body_h
-	# 左边缘 = 正文设计位置（原 814 的底板会压到退出按钮右边缘 820）
-	_ui._log_panel.position = Vector2(home.x, home.y - _ui.LOG_PANEL_PAD)
+	var top: float = _ui.LOG_DRAWER_BOTTOM - panel_h
+	_ui._log_panel.position = Vector2(home.x, top)
 	_ui._log_panel.size = Vector2(panel_w, panel_h)
-	# 标题条是 GamePage 的子节点（紧跟底板以便画在上面），所以位置要加回底板原点
-	_ui._log_title.position = Vector2(home.x, home.y)
+	# 标题条是 GamePage 的子节点（紧跟底板以便画在上面），所以位置要自己算（+ LOG_PANEL_PAD）
+	_ui._log_title.position = Vector2(home.x, top + _ui.LOG_PANEL_PAD)
 	_ui._log_title.size = Vector2(panel_w, _ui.LOG_TITLE_H)
 	_ui._log_title.text = _log_title_text()
-	_ui.log_label.position = Vector2(home.x + _ui.LOG_TEXT_PAD, home.y + _ui.LOG_TITLE_H + _ui.LOG_BODY_GAP)
+	_ui.log_label.position = Vector2(home.x + _ui.LOG_TEXT_PAD,
+			top + _ui.LOG_PANEL_PAD + _ui.LOG_TITLE_H + _ui.LOG_BODY_GAP)
 	_ui.log_label.size = Vector2(body_w, body_h)
 	_ui.log_label.visible = _ui._log_visible and not _ui._log_collapsed
 

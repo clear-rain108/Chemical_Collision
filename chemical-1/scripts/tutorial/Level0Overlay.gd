@@ -44,8 +44,10 @@ func _level0_ui_steps() -> Array:
 			"title": "手牌区",
 			"desc": "这是【手牌区】\n你的手牌在这里显示，每张牌为95×118px的原子牌面，牌多时自动重叠排列，鼠标悬停可展开查看\n点击可选中（黄色高亮）",
 			"target": "hand_container",
-			"pos": Vector2(16, 308),
-			"size": Vector2(804, 160),
+			# T0 起手牌带在 490..648（上方是提示条与左下角日志抽屉），
+			# 高亮框把「我的手牌:」标题与牌列一起圈住：(16,466) 804×182
+			"pos": Vector2(16, 466),
+			"size": Vector2(804, 182),
 		},
 		{
 			"title": "出牌区",
@@ -376,7 +378,7 @@ func _level0_start_phase3() -> void:
 func _level0_create_rule_tips() -> void:
 	_level0_clear_rule_tips()
 	# 与 LogLabel 同格：两者互斥显示，结构上不可能再重叠；几何统一交给 _layout_rule_tips()
-	var home: Vector2 = Vector2(824, 300)
+	var home: Vector2 = Vector2(_ui.LOG_DRAWER_LEFT, _ui.LOG_DRAWER_BOTTOM)
 	if _ui.log_label and is_instance_valid(_ui.log_label):
 		home = _ui.log_label.get_meta("home", _ui.log_label.position)
 	_ui.level0_rule_tip_bg = Panel.new()
@@ -409,30 +411,37 @@ func _on_rule_tip_title_pressed() -> void:
 	_layout_rule_tips()
 
 
-# 规则提醒几何：与日志同一条公式（标题 26 + 间距 6 + 正文），正文高度用 Label 实测最小高度
+# 规则提醒几何：与日志同一条公式（标题 26 + 间距 6 + 正文），正文高度用 Label 实测最小高度。
+# T0 起与日志抽屉同一个下沿（LOG_DRAWER_BOTTOM），向上生长，互斥显示时位置完全重合。
 func _layout_rule_tips() -> void:
 	if _ui.level0_rule_tip_bg == null or not is_instance_valid(_ui.level0_rule_tip_bg):
 		return
 	if _ui.level0_rule_tip_label == null or not is_instance_valid(_ui.level0_rule_tip_label):
 		return
-	var home: Vector2 = _ui.level0_rule_tip_bg.get_meta("home", Vector2(824, 300))
+	var home: Vector2 = _ui.level0_rule_tip_bg.get_meta("home",
+			Vector2(_ui.LOG_DRAWER_LEFT, _ui.LOG_DRAWER_BOTTOM))
 	var panel_w: float = _ui.LOG_W + _ui.LOG_PANEL_PAD
 	var body_w: float = panel_w - _ui.LOG_TEXT_PAD - _ui.LOG_PANEL_PAD
+	var chrome_h: float = _ui.LOG_PANEL_PAD * 2.0 + _ui.LOG_TITLE_H + _ui.LOG_BODY_GAP
+	var body_max: float = minf(_ui.LOG_CONTENT_MAX_H,
+			_ui.LOG_DRAWER_BOTTOM - _ui.LOG_DRAWER_TOP_MIN - chrome_h)
 	# 先定宽再量高：autowrap 的 Label 只有在宽度确定后才能算出换行后的真实高度
-	_ui.level0_rule_tip_label.size = Vector2(body_w, _ui.LOG_CONTENT_MAX_H)
+	_ui.level0_rule_tip_label.size = Vector2(body_w, body_max)
 	var body_h: float = _ui.LOG_CONTENT_MIN_H
 	if not _ui._rule_tip_collapsed:
-		body_h = clampf(_ui.level0_rule_tip_label.get_minimum_size().y, _ui.LOG_CONTENT_MIN_H, _ui.LOG_CONTENT_MAX_H)
+		body_h = clampf(_ui.level0_rule_tip_label.get_minimum_size().y, _ui.LOG_CONTENT_MIN_H, body_max)
 	var panel_h: float = _ui.LOG_PANEL_PAD + _ui.LOG_TITLE_H + _ui.LOG_PANEL_PAD
 	if not _ui._rule_tip_collapsed:
 		panel_h += _ui.LOG_BODY_GAP + body_h
-	_ui.level0_rule_tip_bg.position = home
+	var top: float = _ui.LOG_DRAWER_BOTTOM - panel_h
+	_ui.level0_rule_tip_bg.position = Vector2(home.x, top)
 	_ui.level0_rule_tip_bg.size = Vector2(panel_w, panel_h)
 	if _ui._rule_tip_title and is_instance_valid(_ui._rule_tip_title):
 		_ui._rule_tip_title.position = Vector2(0, _ui.LOG_PANEL_PAD)
 		_ui._rule_tip_title.size = Vector2(panel_w, _ui.LOG_TITLE_H)
 		_ui._rule_tip_title.text = "规则提醒 %s" % ("▸" if _ui._rule_tip_collapsed else "▾")
-	_ui.level0_rule_tip_label.position = Vector2(home.x + _ui.LOG_TEXT_PAD, home.y + _ui.LOG_TITLE_H + _ui.LOG_BODY_GAP)
+	_ui.level0_rule_tip_label.position = Vector2(home.x + _ui.LOG_TEXT_PAD,
+			top + _ui.LOG_PANEL_PAD + _ui.LOG_TITLE_H + _ui.LOG_BODY_GAP)
 	_ui.level0_rule_tip_label.size = Vector2(body_w, body_h)
 	_ui.level0_rule_tip_label.visible = not _ui._rule_tip_collapsed and _ui.level0_rule_tip_bg.visible
 

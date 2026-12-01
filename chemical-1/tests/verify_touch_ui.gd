@@ -66,11 +66,11 @@ func _run():
 # ---------------- 1. 桌面基准（const 契约） ----------------
 func _test_desktop_baseline(scene) -> void:
 	_check(scene._touch_ui == false, "headless / 桌面默认不开触屏档（_touch_ui=false）")
-	_check(_approx(scene._tool_btn_h(), scene.TOOL_BTN_H), "桌面：工具行高 = TOOL_BTN_H(32)")
-	_check(_approx(scene._tool_btn_top(), scene.TOOL_BTN_TOP), "桌面：工具行顶 = TOOL_BTN_TOP(558)")
-	_check(_approx(scene._tool_btn_gap(), scene.TOOL_BTN_GAP), "桌面：工具行间距 = TOOL_BTN_GAP(10)")
-	_check(_approx(scene._tool_row_left(), scene.TOOL_ROW_LEFT), "桌面：工具行左界 = TOOL_ROW_LEFT(460)")
-	_check(_approx(scene._reorder_btn_left(), scene.REORDER_BTN_LEFT), "桌面：按序按钮左界 = REORDER_BTN_LEFT(338)")
+	_check(_approx(scene._tool_btn_h(), scene.TOOL_BTN_H), "桌面：工具按钮高 = TOOL_BTN_H(36)")
+	_check(_approx(scene._tool_btn_top(), scene.TOOL_BTN_TOP), "桌面：工具按钮顶 = TOOL_BTN_TOP(12，状态栏内)")
+	_check(_approx(scene._tool_btn_gap(), scene.TOOL_BTN_GAP), "桌面：工具按钮间距 = TOOL_BTN_GAP(8)")
+	_check(_approx(scene._tool_row_left(), scene.TOOL_ROW_LEFT), "桌面：按钮簇左界 = TOOL_ROW_LEFT(856)")
+	_check(_approx(scene._reorder_btn_left(), scene.REORDER_BTN_LEFT), "桌面：按序按钮左界 = REORDER_BTN_LEFT(736)")
 	var hl: Rect2 = scene._tool_row_hl_rect()
 	_check(hl.position.is_equal_approx(scene.TOOL_ROW_HL_POS) and hl.size.is_equal_approx(scene.TOOL_ROW_HL_SIZE),
 		"桌面：教程高亮框与 TOOL_ROW_HL_POS / SIZE 逐值相等（函数与常量同源）")
@@ -79,15 +79,16 @@ func _test_desktop_baseline(scene) -> void:
 	_check(scene._touch_fs(14, 4) == 14 and scene._touch_btn_h(32) == 32,
 		"桌面：字号 / 高度换算函数原样返回")
 
-# ---------------- 2. 触控尺寸：工具行 ----------------
-# 右界固定 820（与手牌列 / 信息栏同一条竖线），左界由宽度反推 → 132+96+112 + 20*2 = 380
+
+# ---------------- 2. 触控尺寸：工具按钮簇 ----------------
+# 右界固定 1136（画布 1152 留 16px），间距变宽 → 左界自动左移；108+72+84 + 12*2 = 288
 func _test_touch_geometry(scene) -> void:
 	scene._touch_ui = true
-	_check(_approx(scene._tool_btn_h(), 48.0), "触屏：工具行高 32 → 48（≈32dp）")
-	_check(_approx(scene._tool_btn_top(), 542.0), "触屏：工具行顶 558 → 542（48 高仍能塞进信息栏与出牌区之间）")
-	_check(_approx(scene._tool_btn_gap(), 20.0), "触屏：工具行间距 10 → 20（帮助 / 退出不再贴脸）")
-	_check(_approx(scene._tool_row_left(), 440.0), "触屏：右界固定 820 → 左界 440")
-	_check(_approx(scene._reorder_btn_left(), 308.0), "触屏：「按序 ⇅」跟着左移，左界 308")
+	_check(_approx(scene._tool_btn_h(), 48.0), "触屏：工具按钮高 36 → 48（≈32dp）")
+	_check(_approx(scene._tool_btn_top(), 6.0), "触屏：工具按钮顶 12 → 6（48 高在 60 状态栏内居中）")
+	_check(_approx(scene._tool_btn_gap(), 12.0), "触屏：工具按钮间距 8 → 12（帮助 / 退出不再贴脸）")
+	_check(_approx(scene._tool_row_left(), 848.0), "触屏：右界固定 1136 → 左界 848")
+	_check(_approx(scene._reorder_btn_left(), 724.0), "触屏：「按序 ⇅」跟着左移，左界 724")
 
 	scene._style_game_tool_buttons()
 	var hint: Button = scene.hint_button
@@ -95,31 +96,35 @@ func _test_touch_geometry(scene) -> void:
 	var quit_b: Button = scene.quit_button
 	_check(_approx(hint.size.y, 48.0) and _approx(help_b.size.y, 48.0) and _approx(quit_b.size.y, 48.0),
 		"触屏：三颗工具按钮实际高度都变成 48")
-	_check(_approx(hint.position.y, 542.0) and _approx(help_b.position.y, 542.0) and _approx(quit_b.position.y, 542.0),
-		"触屏：三颗工具按钮同一基线 y=542")
-	_check(_approx(hint.position.x, 440.0) and _approx(help_b.position.x, 592.0) and _approx(quit_b.position.x, 708.0),
-		"触屏：x 依次 440 / 592 / 708（间距 20）")
-	_check(_approx(quit_b.position.x + quit_b.size.x, 820.0), "触屏：整行右边界仍对齐 x=820")
-	_check(hint.get_theme_font_size("font_size") == 18, "触屏：工具按钮字号 14 → 18")
+	_check(_approx(hint.position.y, 6.0) and _approx(help_b.position.y, 6.0) and _approx(quit_b.position.y, 6.0),
+		"触屏：三颗工具按钮同一基线 y=6（状态栏内）")
+	_check(_approx(hint.position.x, 848.0) and _approx(help_b.position.x, 968.0) and _approx(quit_b.position.x, 1052.0),
+		"触屏：x 依次 848 / 968 / 1052（间距 12）")
+	_check(_approx(quit_b.position.x + quit_b.size.x, 1136.0), "触屏：整簇右边界仍对齐 x=1136")
+	_check(hint.get_theme_font_size("font_size") == 16,
+		"触屏：工具按钮字号 14 → 16（+2 而非 +4：84 宽的「退出游戏」放不下 18 号）")
 
-	# 上下让位：上不能压 CardInfoLabel（底 526），下不能压 ActionPanel（顶 599）
-	var info_bottom: float = scene.card_info_label.position.y + scene.card_info_label.size.y
-	var action_top: float = scene.action_panel.position.y
-	_check(hint.position.y >= info_bottom,
-		"触屏：工具行不压 CardInfoLabel（%s ≥ %s）" % [str(hint.position.y), str(info_bottom)])
-	_check(hint.position.y + hint.size.y <= action_top,
-		"触屏：工具行不压 ActionPanel（%s ≤ %s）" % [str(hint.position.y + hint.size.y), str(action_top)])
+	# 整簇仍在状态栏内：不再有「上让信息栏 / 下让出牌区」的约束（那一条已经让给手牌带）
+	var cluster := Rect2(hint.position,
+			Vector2(quit_b.position.x + quit_b.size.x - hint.position.x, hint.size.y))
+	_check(Rect2(Vector2.ZERO, Vector2(1152, 60)).encloses(cluster),
+		"触屏：按钮簇整体落在 60 高状态栏内（%s）" % str(cluster))
+	var hand := Rect2(scene.hand_container.position, scene.hand_container.size)
+	_check(not cluster.intersects(hand), "触屏：按钮簇不压手牌带")
 
-	# A6-2：出牌面板贴底 644 + 1 行 48 → 顶 596（旧值 58 高时下沿 657 从画布下面出血 9px）
+	# 出牌面板：右列贴底 620 + 1 行 48 → 顶 572（仍不碰手牌带顶 490）
 	scene._update_action_panel()
 	scene._fit_action_panel()
 	var panel: Control = scene.action_panel
 	_check(_approx(panel.position.y + panel.size.y, scene.ACTION_PANEL_BOTTOM),
-		"触屏：出牌面板下沿贴 ACTION_PANEL_BOTTOM(644)（实际 %.0f）" % (panel.position.y + panel.size.y))
-	_check(_approx(panel.size.y, 48.0), "触屏：1 行面板高 = 48（实际 %.0f）" % panel.size.y)
-	_check(panel.position.y >= hint.position.y + hint.size.y,
-		"触屏：1 行面板顶 %.0f 在工具行底 %.0f 之下"
-			% [panel.position.y, hint.position.y + hint.size.y])
+		"触屏：出牌面板下沿贴 ACTION_PANEL_BOTTOM(620)（实际 %.0f）" % (panel.position.y + panel.size.y))
+	_check(_approx(panel.size.y, 48.0 * float(scene._action_panel_rows())
+			+ 4.0 * float(maxi(scene._action_panel_rows() - 1, 0))),
+		"触屏：面板高 = 行数×48 + 行距（实际 %.0f）" % panel.size.y)
+	_check(panel.position.y >= scene.ACTION_PANEL_TOP_MIN,
+		"触屏：面板顶 %.0f 不高于 %.0f" % [panel.position.y, scene.ACTION_PANEL_TOP_MIN])
+	_check(not Rect2(panel.position, panel.size).intersects(hand),
+		"触屏：出牌面板不压手牌带")
 
 	# 教程高亮框必须跟着放大，否则教程第零关的框只圈住半行
 	var hl: Rect2 = scene._tool_row_hl_rect()
@@ -304,10 +309,10 @@ func _test_touch_quit_confirm(scene) -> void:
 # ---------------- 8. 关档后必须完全回到桌面基准 ----------------
 func _test_back_to_desktop(scene) -> void:
 	scene._touch_ui = false
-	_check(_approx(scene._tool_btn_h(), 32.0) and _approx(scene._tool_btn_gap(), 10.0)
+	_check(_approx(scene._tool_btn_h(), 36.0) and _approx(scene._tool_btn_gap(), 8.0)
 			and _approx(scene._selected_lift(), 0.0) and _approx(scene._drag_threshold(), 6.0)
 			and _approx(scene._drag_arm_threshold(), 6.0),
 		"关掉触屏档后所有取值回到桌面基准（拖拽只剩 6px 一档）")
 	scene._style_game_tool_buttons()
-	_check(_approx(scene.quit_button.size.y, 32.0) and _approx(scene.quit_button.position.x, 708.0),
-		"桌面：重新归一后工具行回到 32 高 / x=708")
+	_check(_approx(scene.quit_button.size.y, 36.0) and _approx(scene.quit_button.position.x, 1052.0),
+		"桌面：重新归一后按钮簇回到 36 高 / x=1052")

@@ -178,17 +178,18 @@ func _action_btn_h() -> float:
 	return float(_ui._touch_btn_h(_ui.ACTION_PANEL_BTN_H))
 
 
-# 面板「贴底 + 向上折行」的唯一几何出口。
-# 顺序：宽度先定 → 数行数（必要时收窄）→ 高度 = 行数×行高 + (行数-1)×行距 → 整块贴到 BOTTOM。
+# 面板「贴右列 + 向上折行」的唯一几何出口。
+# 顺序：单元格先归一（宽 118 / 字号 14）→ 数行数 → 高度 = 行数×行高 + (行数-1)×行距 → 整块贴到 BOTTOM。
 # 之所以自己数行而不等容器排序：FlowContainer 的 sort 是 deferred 的，同一帧里读 size 还是旧值；
 # 这里按同一套换行规则（累加最小宽 + h_separation，超宽换行）先算出来，测试就能同步断言。
 func _fit_action_panel() -> void:
 	if _ui.action_panel == null or not is_instance_valid(_ui.action_panel):
 		return
+	_ap_normalize_cells()
 	var want_h = _action_panel_h()
 	_ui.action_panel.size = Vector2(_ui.ACTION_PANEL_W, want_h)
 	# 贴底用「实际尺寸」而不是 want_h：Container 的最小高度是缓存值（FlowContainer 的最小高度
-	# 取决于当前宽度），刚换掉一整批按钮时本帧还会夹在旧内容的高度上 —— 照样贴住 644，绝不出血。
+	# 取决于当前宽度），刚换掉一整批按钮时本帧还会夹在旧内容的高度上 —— 照样贴住 620，绝不压手牌。
 	_ui.action_panel.position = Vector2(_ui.ACTION_PANEL_LEFT, _ui.ACTION_PANEL_BOTTOM - _ui.action_panel.size.y)
 	_ui.action_panel.queue_sort()
 	# 被夹住就等一帧缓存刷新后再算一次（重试有上限，不会死循环）
@@ -199,17 +200,29 @@ func _fit_action_panel() -> void:
 		_ui._ap_refit_left = _ui.ACTION_PANEL_REFIT_TRIES
 
 
-# 面板高度：行数 × 行高 + (行数-1) × 行距；行数超上限先收窄按钮再算
+# 竖列单元格归一：宽 118 / 高 45（触屏 48）/ 字号 14（触屏 16）。
+# 为什么不改 _mkb 的默认值（160 宽 / 16 号字）：弹窗里的按钮仍按 160 排，
+# 只有「进了竖列」的这批要收窄；放在这里是因为它是面板几何的唯一出口，
+# 化合价面板（HandView 自建）与出牌步骤按钮（_mkb）都会经过它，不会漏。
+func _ap_normalize_cells() -> void:
+	for c in _ui.action_panel.get_children():
+		if not (c is Button) or c.is_queued_for_deletion():
+			continue
+		var b: Button = c
+		var want := Vector2(float(_ui.ACTION_PANEL_CELL_W), _action_btn_h())
+		if not b.custom_minimum_size.is_equal_approx(want):
+			b.custom_minimum_size = want
+		var fs: int = _ui._touch_fs(_ui.ACTION_PANEL_CELL_FS, 2)
+		if b.get_theme_font_size("font_size") != fs:
+			b.add_theme_font_size_override("font_size", fs)
+
+
+# 面板高度：行数 × 行高 + (行数-1) × 行距。
+# 旧横栏布局在行数超上限时会把按钮收窄到 132 再重算 —— 竖列布局没有这个余地
+# （两列 118 就是 244 的全部宽度），代价是极端局面（12 颗 + 两个 Label）面板会长到 ~340，
+# 顶边 280 仍在牌桌区内、不会压手牌（手牌带顶 490）。
 func _action_panel_h() -> float:
 	var rows = _action_panel_rows()
-	if rows > _ui.ACTION_PANEL_MAX_ROWS:
-		# 极端局面（4 种元素 × 多价）：把按钮收窄，让面板不超过 3 行，
-		# 否则上沿会盖住 CardInfoLabel（478~526）甚至手牌。
-		# 注意 Button 的最小宽 = max(custom_minimum_size, 文字宽)，短文本（"Cl (+7)"）才收得动。
-		for c in _ui.action_panel.get_children():
-			if c is Button and not c.is_queued_for_deletion():
-				c.custom_minimum_size = Vector2(_ui.ACTION_PANEL_BTN_W_NARROW, c.custom_minimum_size.y)
-		rows = _action_panel_rows()
 	var v_sep := float(_ui.action_panel.get_theme_constant("v_separation"))
 	return _action_btn_h() * float(rows) + v_sep * float(maxi(rows - 1, 0))
 
@@ -250,11 +263,12 @@ func _right_panel_hl_rect() -> Rect2:
 		node = _ui._log_panel
 	if node == null or node.size.x <= 0.0:
 		# 兜底（正常时序到不了：_ensure_log_panel() 在 _ready 里就建好了）：设计位置 + 折叠态高度
-		var home: Vector2 = Vector2(824, 300)
+		var home: Vector2 = Vector2(_ui.LOG_DRAWER_LEFT, _ui.LOG_DRAWER_BOTTOM)
 		if _ui.log_label != null and is_instance_valid(_ui.log_label):
 			home = _ui.log_label.get_meta("home", home)
-		return Rect2(Vector2(home.x, home.y - _ui.LOG_PANEL_PAD),
-				Vector2(_ui.LOG_W + _ui.LOG_PANEL_PAD, _ui.LOG_PANEL_PAD * 2.0 + _ui.LOG_TITLE_H))
+		var collapsed_h: float = _ui.LOG_PANEL_PAD * 2.0 + _ui.LOG_TITLE_H
+		return Rect2(Vector2(home.x, _ui.LOG_DRAWER_BOTTOM - collapsed_h),
+				Vector2(_ui.LOG_W + _ui.LOG_PANEL_PAD, collapsed_h))
 	var pad: float = float(_ui.RIGHT_PANEL_HL_PAD)
 	return Rect2(node.position - Vector2(pad, pad), node.size + Vector2(pad, pad) * 2.0)
 

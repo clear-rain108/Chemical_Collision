@@ -235,9 +235,9 @@ var _quit_confirm_pending: bool = false # 触屏「退出游戏」二次确认�
 var _ap_refit_left: int = 2             # A6-2：出牌面板被最小尺寸夹住时的剩余重算次数（防死循环）
 const TOUCH_BTN_MIN_H := 48             # 触控目标最小高度（≈32dp）
 const TOUCH_FS_BONUS := 2               # 页面按钮 / 标签字号通用加成
-const TOUCH_TOOL_BTN_H := 48            # 工具行：32 → 48（下沿 590，仍让 ActionPanel 9px）
-const TOUCH_TOOL_BTN_TOP := 542         # 工具行顶：558 → 542（上让 CardInfoLabel 16px）
-const TOUCH_TOOL_BTN_GAP := 20          # 工具行间距：10 → 20（"帮助"与"退出游戏"不再贴脸误触）
+const TOUCH_TOOL_BTN_H := 48            # 工具按钮：36 → 48（≈32dp；60 高状态栏仍塞得下）
+const TOUCH_TOOL_BTN_TOP := 6           # 状态栏内垂直居中：(60 - 48) / 2 = 6
+const TOUCH_TOOL_BTN_GAP := 12          # 间距 8 → 12（"帮助"与"退出游戏"不再贴脸误触）
 const TOUCH_DRAG_ARM_MOVE := 10.0       # 按下后位移 ≥10px 立即起拖跟手（≈7dp，不再等 300ms 长按）
 const TOUCH_DRAG_THRESHOLD := 24.0      # 确认阈值（≈16dp）：松手总位移 ≥24px 才算重排，<24px 回退成点选
 const TOUCH_SELECT_LIFT := 10.0         # 选中牌常驻上浮（与悬停 20 区分，一眼看出选了谁）
@@ -300,7 +300,12 @@ const LOG_TEXT_PAD := 12        # 标题 / 正文相对面板左边缘的缩进
 const LOG_BODY_GAP := 6         # 标题条与正文之间的间距
 const LOG_CONTENT_MIN_H := 40   # 正文最小高度（只有 1 行时也不塌成一条缝）
 const LOG_CONTENT_MAX_H := 280  # 正文最大高度（日志 6 行 / 规则提醒 10 行都够）
-const LOG_W := 312              # 右栏面板宽度（面板 = LOG_W + LOG_PANEL_PAD = 322）
+# T0 起日志 / 规则提醒从右栏搬到左下角抽屉（目标稿 v7）：底板 = LOG_W + LOG_PANEL_PAD = 268，
+# 横向 44..312 —— 右边给提示条（320..848）让出 8px，不会再压任何按钮。
+const LOG_W := 258              # 抽屉面板宽度（面板 = LOG_W + LOG_PANEL_PAD = 268）
+const LOG_DRAWER_LEFT := 44.0   # 与 Layout.LOG_LEFT 同值（drawer 的左边缘）
+const LOG_DRAWER_BOTTOM := 466.0    # 下沿让开「我的手牌:」小标题（与 Layout.LOG_BOTTOM 同值）
+const LOG_DRAWER_TOP_MIN := 186.0   # 展开再高也不越过「桌面: …」那一行（Layout.LOG_TOP_MIN）
 const RIGHT_PANEL_HL_PAD := 4   # 教程第零关「其他细节（右面板）」高亮框相对面板的外扩量
 const BORDER_W := 1             # 普通元素描边
 const BORDER_W_ACTIVE := 2      # 选中 / 焦点 / 警告描边
@@ -1482,24 +1487,26 @@ func _update_tutorial_label() -> void:
 # ============================================================
 # 九、操作面板（出牌步骤流）
 # ============================================================
-# A6-2：面板从「460 宽单行 HBox」改成「贴底 + 自动折行的 HFlowContainer」。
-# 老问题（实测）：HBoxContainer 不受父级宽度约束，选项一多就向右无限扩张 ——
-#   · Cl + I = 5+4 价 + 返回 = 10 个按钮 → 面板宽 1640，末尾 3 个（含「返回」）落在 x>1152 的屏幕外；
-#   · Fe + Cl + O = 9 个按钮 → 1472 宽，「Cl (+7)」「返回」同样点不到；
-#   · 触屏档按钮 58 高、面板顶 599 → 下沿 657 > 648 画布，底部出血 9px。
-# 现在：面板占满底部整条空白（x 8..1144），按宽度折行，行数向上累加；
-#       下沿固定 644，上沿 = 644 - 行数×行高 —— 1 行时与 P11 逐像素一致（顶 599）。
-# 几何唯一出口是 _fit_action_panel()：宽度先定，行数自己按 FlowContainer 的换行规则数，
+# A6-2 的历史（保留结论，防止再走回头路）：HBoxContainer 不受父级宽度约束，选项一多
+# 就向右无限扩张 —— Cl + I = 10 个按钮时面板宽 1640，末尾几个（含「返回」）直接落在
+# x > 1152 的屏幕外。所以面板必须是「宽度先定 + 自己数行」的折行容器。
+#
+# T0 变化：手牌带下移到 490..648，底部整条横栏被手牌占满 → 面板挪到**右侧竖列**
+# （x 890..1134，下沿 620，向上生长），与目标稿 v7 的右侧按钮簇一致。
+# 244 宽正好放两列 118 宽的单元格（118 + h_sep 4 + 118 = 240 ≤ 244），
+# 11 颗的化合价面板自然排成 2 列 × 6 行（高 ≈ 272，顶 348，仍不碰牌桌标题）。
+# 几何唯一出口仍是 _fit_action_panel()：宽度先定，行数自己按 FlowContainer 的换行规则数，
 # 不依赖「容器排序后再量」的异步时序，同一帧内就能给出确定矩形（测试可直接断言）。
-const ACTION_PANEL_LEFT := 8.0
-const ACTION_PANEL_RIGHT := 1144.0          # 左右各留 8px（画布 1152）
-const ACTION_PANEL_BOTTOM := 644.0          # 下沿：648 画布留 4px
+const ACTION_PANEL_LEFT := 890.0            # 与 Layout.ACTION_LEFT 同值
+const ACTION_PANEL_RIGHT := 1134.0          # 与 Layout.ACTION_RIGHT 同值（画布 1152 留 18px）
+const ACTION_PANEL_BOTTOM := 620.0          # 与 Layout.ACTION_BOTTOM 同值（手牌带顶 490 之上）
+const ACTION_PANEL_TOP_MIN := 300.0         # 与 Layout.ACTION_TOP_MIN 同值（不许顶到牌桌标题）
 const ACTION_PANEL_BTN_H := 45              # 桌面行高；触屏走 _touch_btn_h() → 48
-const ACTION_PANEL_BTN_W := 160             # _mkb 的默认按钮宽
-const ACTION_PANEL_BTN_W_NARROW := 132      # 行数会超过 MAX_ROWS 时收窄（一行 6 → 8 个）
-const ACTION_PANEL_MAX_ROWS := 3            # 上限：再高就会盖住 CardInfoLabel
+const ACTION_PANEL_CELL_W := 118            # 竖列单元格宽（两列：118+4+118=240）
+const ACTION_PANEL_CELL_FS := 14            # 竖列单元格字号（16 会撑破单元格、挤成 1 列）
+const ACTION_PANEL_BTN_W := 160             # _mkb 的默认按钮宽（弹窗类调用点仍用它）
 const ACTION_PANEL_REFIT_TRIES := 2         # 最小尺寸缓存没刷新时最多重算几次（保底，不死循环）
-const ACTION_PANEL_W := ACTION_PANEL_RIGHT - ACTION_PANEL_LEFT
+const ACTION_PANEL_W := ACTION_PANEL_RIGHT - ACTION_PANEL_LEFT      # 244
 
 
 # -------- 以下方法已搬进 scripts/ui/ActionPanel.gd（Slice 3 纯搬运，这里只留同名转发） --------
@@ -1657,16 +1664,18 @@ func _collect_buttons(root: Node) -> Array:
 #   · 「显示提示」是 toggle：pressed / hover_pressed 换成主题蓝实底 → 开启态一眼可辨
 #   · 「退出游戏」是半破坏性动作（_on_quit_game → 结算页，不是退程序）：仅 hover 转暖红
 #
-# 几何：运行期以本节常量为准（Main.tscn 的 offset 只是编辑器预览，两边保持同步），
-# 整行右边界对齐 x=820 —— 与 HandContainer / CardInfoLabel 右边缘同一条竖线
-# （LogLabel 从 x=824 起）。手动排列模式的「按序 ⇅」并进同一行左侧。
-const TOOL_BTN_TOP := 558          # 上让 CardInfoLabel(底 526) 32px，下让 ActionPanel(顶 599) 9px
-const TOOL_BTN_H := 32
-const TOOL_BTN_GAP := 10
-const TOOL_BTN_RIGHT := 820
-const TOOL_BTN_W_HINT := 132
-const TOOL_BTN_W_HELP := 96
-const TOOL_BTN_W_QUIT := 112
+# 几何：运行期以本节常量为准（Main.tscn 的 offset 只是编辑器预览，两边保持同步）。
+# T0 起底部工具行退役 —— 那一条 (y 558..590) 现在是手牌带，提示 / 帮助 / 退出
+# 并入**顶部状态栏右端**（目标稿 v7 的右上角按钮簇）：y 12..48、右边界 1136。
+# 状态栏文字宽度上限 824（x 16..840）在这里卡住，文字与按钮簇不会互压，
+# 状态栏也成为这三颗按钮的唯一入口。
+const TOOL_BTN_TOP := 12           # 状态栏 60 高：12 + 36 + 12 = 60，正好居中
+const TOOL_BTN_H := 36
+const TOOL_BTN_GAP := 8
+const TOOL_BTN_RIGHT := 1136       # 画布 1152 留 16px
+const TOOL_BTN_W_HINT := 108
+const TOOL_BTN_W_HELP := 72
+const TOOL_BTN_W_QUIT := 84
 const TOOL_ROW_LEFT := TOOL_BTN_RIGHT - (TOOL_BTN_W_HINT + TOOL_BTN_W_HELP + TOOL_BTN_W_QUIT + TOOL_BTN_GAP * 2)
 const REORDER_BTN_W := 112
 const REORDER_BTN_LEFT := TOOL_ROW_LEFT - TOOL_BTN_GAP - REORDER_BTN_W

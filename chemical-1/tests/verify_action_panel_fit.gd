@@ -1,11 +1,11 @@
-# 验证出牌区（ActionPanel）永远不出屏（A6-2：折行 + 触屏 48）
-#   1) 面板本体：宽 1136（x 8..1144）、下沿贴 644、1 行高 45（触屏 48）
-#   2) 内容超宽自动折行：2/6 个 → 1 行，7/10 个 → 2 行，21 个 → 收窄后仍 ≤3 行
-#   3) 任意组合下每颗按钮的矩形都落在 1152×648 画布内
-#      ← 这是老 bug 的直接反证：Cl + I 的第 10 颗按钮原本在 x≈1640（屏幕宽只有 1152）
+# 验证出牌区（ActionPanel）永远不出屏（T0 起：右侧竖列 244 宽 + 向上折行）
+#   1) 面板本体：宽 244（x 890..1134）、下沿贴 620、行高 45（触屏 48）
+#   2) 内容折行：单元格 118 宽 → 一行 2 个；n 个按钮 → ceil(n/2) 行
+#   3) 任意组合下每颗按钮的矩形都落在 1152×648 画布内，且面板整体不压手牌带
+#      ← 老 bug 的直接反证：Cl + I 的第 10 颗按钮原本在 x≈1640（屏幕宽只有 1152）
 #   4) 折行后按钮两两不重叠
-#   5) 真实入口：开赛 2 颗按钮仍是 1 行、顶 599（与 P11 逐像素一致）；
-#      Cl + I 的化合价面板 10 颗按钮 → 2 行，且「返回」真的够得着
+#   5) 真实入口：开赛 3 颗按钮 → 2 行、顶 526；Cl + I 的化合价面板 ≥10 颗 → ≥5 行，
+#      且「返回」真的够得着
 # 运行：Godot --headless --path . -s tests/verify_action_panel_fit.gd
 extends SceneTree
 
@@ -71,7 +71,7 @@ func _run() -> void:
 
 # ---------------- 工具：重建面板内容 / 读几何 ----------------
 
-# 清空并塞入 n 个真实 _mkb 按钮（宽 160 与线上一致，折行宽度才有意义）
+# 清空并塞入 n 个真实 _mkb 按钮（进面板后会被 _ap_normalize_cells() 统一成 118 宽）
 func _fill(n: int) -> void:
 	for c in scene.action_panel.get_children():
 		scene.action_panel.remove_child(c)
@@ -102,17 +102,14 @@ func _rows() -> int:
 	return scene._action_panel_rows()
 
 
-# 1 行面板的顶边（贴底反推）
+# 面板顶边（贴底反推）
 func _action_top_of(rows: int, row_h: float) -> float:
 	return scene.ACTION_PANEL_BOTTOM - (row_h * float(rows) + 4.0 * float(maxi(rows - 1, 0)))
 
 
-# 期望行数：160 宽一行 6 个；超过 3 行会收窄到 132 宽（一行 8 个）
+# 期望行数：竖列 / 单元格 118 宽 / 列宽 244 / 间距 4 → 一行 2 个
 func _expected_rows(n: int) -> int:
-	var rows := int(ceil(float(n) / 6.0))
-	if rows > scene.ACTION_PANEL_MAX_ROWS:
-		rows = int(ceil(float(n) / 8.0))
-	return rows
+	return int(ceil(float(n) / 2.0))
 
 
 # ---------------- 1~4：两种档案下的折行几何 ----------------
@@ -141,8 +138,8 @@ func _test_profile(touch: bool) -> void:
 	_check(_approx(_action_top_of(1, row_h), p.position.y),
 		"%s：1 行时顶边 = %.0f" % [tag, _action_top_of(1, row_h)])
 
-	# ---- 折行：每个上限都验一遍（1136 宽 / 160 宽按钮 / 间距 4 → 一行 6 个） ----
-	for n in [6, 7, 10, 21]:
+	# ---- 折行：竖列一行 2 个（118 + 4 + 118 = 240 ≤ 244）----
+	for n in [2, 3, 6, 7, 10, 12, 21]:
 		_fill(n)
 		await process_frame
 		await process_frame
@@ -185,6 +182,12 @@ func _test_profile(touch: bool) -> void:
 		_check(p.position.y + p.size.y <= scene.ACTION_PANEL_BOTTOM + 0.01,
 			"%s：%d 个按钮时面板下沿不放宽（%.0f ≤ %.0f）"
 				% [tag, n, p.position.y + p.size.y, scene.ACTION_PANEL_BOTTOM])
+		# 真实上限（T5 的 12 颗）以内绝不压手牌带 —— 手牌在 y 490..648、x 16..820
+		if n <= 12:
+			var hand := Rect2(scene.hand_container.position, scene.hand_container.size)
+			_check(not Rect2(p.position, p.size).intersects(hand),
+				"%s：%d 个按钮时面板不压手牌带（面板 %s vs 手牌 %s）"
+					% [tag, n, str(Rect2(p.position, p.size)), str(hand)])
 
 
 # ---------------- 5：真实入口 ----------------
@@ -192,7 +195,7 @@ func _test_profile(touch: bool) -> void:
 func _test_real_entries() -> void:
 	scene._touch_ui = false
 
-	# 5.1 开赛后的「出牌 / 跳过」两颗按钮：仍是一行、顶 599（与 P11 逐像素一致）
+	# 5.1 开赛后的「直接出牌 / 出牌(选牌型) / 跳过」三颗：竖列 2 列 → 2 行、顶 526
 	scene._init_game(4, 3)
 	scene.game_page.visible = true
 	for _w in range(3):
@@ -201,16 +204,26 @@ func _test_real_entries() -> void:
 	scene.selected_indices = []
 	scene._update_action_panel()
 	await process_frame
+	await process_frame
 	var cnt := _live_children().size()
-	_check(cnt >= 2, "开赛后操作面板至少 2 颗按钮（实际 %d）" % cnt)
-	_check(_approx(scene.action_panel.size.y, 45.0),
-		"开赛 2 颗按钮 → 1 行 45 高（实际 %.0f）" % scene.action_panel.size.y)
-	_check(_approx(scene.action_panel.position.y, 599.0),
-		"开赛后面板顶边仍是 599（老布局逐像素一致，实际 %.0f）" % scene.action_panel.position.y)
+	_check(cnt >= 3, "开赛后操作面板至少 3 颗按钮（实际 %d）" % cnt)
+	var rows0 := _rows()
+	_check(rows0 == _expected_rows(cnt),
+		"开赛 %d 颗 → %d 行（实际 %d）" % [cnt, _expected_rows(cnt), rows0])
+	_check(_approx(scene.action_panel.size.y, 45.0 * float(rows0) + 4.0 * float(rows0 - 1)),
+		"开赛面板高 = 行数×45 + 行距（实际 %.0f，%d 行）" % [scene.action_panel.size.y, rows0])
+	_check(_approx(scene.action_panel.position.y,
+			scene.ACTION_PANEL_BOTTOM - scene.action_panel.size.y),
+		"开赛面板贴底 620（顶 %.0f）" % scene.action_panel.position.y)
+	var hand0 := Rect2(scene.hand_container.position, scene.hand_container.size)
+	_check(not Rect2(scene.action_panel.position, scene.action_panel.size).intersects(hand0),
+		"开赛面板不压手牌带")
 	var r0: Rect2 = _global_rects()[0]
 	_check(r0.position.x + r0.size.x <= CANVAS.x, "开赛按钮不越右界（%.0f ≤ 1152）" % (r0.position.x + r0.size.x))
+	_check(r0.size.x <= scene.ACTION_PANEL_CELL_W + 0.01,
+		"竖列单元格宽 = %d（实际 %.0f，_mkb 的 160 被归一）" % [scene.ACTION_PANEL_CELL_W, r0.size.x])
 
-	# 5.2 真实化合价面板：Cl(5 价) + I(4 价) + 返回 = 10 颗 → 老布局最右 1640，现在 2 行
+	# 5.2 真实化合价面板：Cl(5 价) + I(4 价) + 返回 = 10 颗 → 竖列 5 行
 	var pl = scene.game_manager.get_current_player()
 	pl.hand.clear()
 	var n := 0
@@ -235,8 +248,12 @@ func _test_real_entries() -> void:
 	var texts: Array = []
 	var has_back := false
 	var max_r := 0.0
+	var outside := 0
 	for c in _live_children():
-		max_r = maxf(max_r, scene.action_panel.position.x + c.position.x + c.size.x)
+		var r := Rect2(scene.action_panel.position + c.position, c.size)
+		max_r = maxf(max_r, r.end.x)
+		if r.end.x > CANVAS.x + 0.01 or r.position.y < -0.01 or r.end.y > CANVAS.y + 0.01:
+			outside += 1
 		if c is Button:
 			texts.append(String(c.text))
 			if String(c.text) == "返回":
@@ -246,9 +263,16 @@ func _test_real_entries() -> void:
 	_check(max_r <= scene.ACTION_PANEL_RIGHT + 0.01,
 		"Cl + I 最右按钮 %.0f ≤ %d（老布局是 1640，屏幕只有 1152）"
 			% [max_r, int(scene.ACTION_PANEL_RIGHT)])
+	_check(outside == 0, "Cl + I 每颗按钮都落在画布内（越界 %d）" % outside)
 	_check(has_back, "「返回」按钮仍在面板里（%s）" % " ".join(texts))
-	_check(_rows() == 2, "Cl + I → 2 行（实际 %d）" % _rows())
-	_check(_approx(scene.action_panel.size.y, 45.0 * 2.0 + 4.0),
-		"Cl + I 面板高 94（2 行 + 行距，实际 %.0f）" % scene.action_panel.size.y)
-	_check(scene.action_panel.position.y >= 526.0,
-		"2 行面板顶 %.0f 不压 CardInfoLabel（底 526）" % scene.action_panel.position.y)
+	_check(_rows() >= 5, "Cl + I → 至少 5 行（实际 %d）" % _rows())
+	_check(_approx(scene.action_panel.size.y,
+			45.0 * float(_rows()) + 4.0 * float(_rows() - 1)),
+		"Cl + I 面板高 = 行数×45 + 行距（实际 %.0f，%d 行）"
+			% [scene.action_panel.size.y, _rows()])
+	_check(scene.action_panel.position.y >= scene.ACTION_PANEL_TOP_MIN - 0.01,
+		"多行面板顶 %.0f 仍在牌桌区内（≥ %.0f）"
+			% [scene.action_panel.position.y, scene.ACTION_PANEL_TOP_MIN])
+	var hand2 := Rect2(scene.hand_container.position, scene.hand_container.size)
+	_check(not Rect2(scene.action_panel.position, scene.action_panel.size).intersects(hand2),
+		"Cl + I 面板不压手牌带")

@@ -852,8 +852,17 @@ Li+Na→族炸 / Fe+Co+Ni→顺序）、预览只读与幂等、被拒时手牌�
 | `focus` | `StyleBoxEmpty`（否则点击后跳出默认白焦点环） |
 
 几何由常量**推导**而非写死：`TOOL_BTN_TOP/H/GAP/RIGHT` + 三档宽度 →
-`TOOL_ROW_LEFT`、`REORDER_BTN_LEFT`（「按序 ⇅」并进同一行）、`TOOL_ROW_HL_*`（教程高亮框）。
-整行右边界 `x=820`，与 `HandContainer` / `CardInfoLabel` 的右边缘同一条竖线（`LogLabel` 从 824 起）。
+`TOOL_ROW_LEFT`、`REORDER_BTN_LEFT`（「按序 ⇅」并进同一簇）、`TOOL_ROW_HL_*`（教程高亮框）。
+
+**T0 起这三颗按钮搬进了顶部状态栏**（目标稿 v7）：`TOOL_BTN_TOP=12` / `H=36` / `GAP=8`，
+右界 `TOOL_BTN_RIGHT=1136`（画布右侧留 16px）→ 簇左界 856，「按序 ⇅」接在它左边 736。
+状态栏文字（`status_bar_label`）宽度收到 824 并开 `OVERRUN_TRIM_ELLIPSIS`，压不到簇。
+原先 y=558 那一行整行让给了手牌带（`HAND_TOP=490`，牌面 510..628，悬停上浮 20 仍在带内）。
+
+> 搬进状态栏后必须注意**叠放顺序**：深色底条 `StatusBar` 是 `ContentLayer` 里的 ColorRect
+> （与该层同 z、靠树序压住静态节点），按钮若留在 GamePage 静态树里就会被整条盖住，还点不到
+> （底条 `mouse_filter` 是 STOP）。所以 `_style_game_tool_buttons()` 末尾把三颗按钮
+> `reparent` 到 `ContentLayer` 末尾；`verify_tool_buttons._test_render_order()` 断言这件事。
 
 > 为什么 6 个状态项都要覆盖：Godot 的 `hover` / `pressed` / `disabled` / `focus` 是**独立主题项**，
 > 只改 `normal` 时真实鼠标一停上去就会掉回默认深灰主题（同一坑在 `_build_card_button()` 也踩过）。
@@ -1038,8 +1047,13 @@ Main (Control) ← GameUI.gd
 │   ├── GameBackground ← Color(0.78,0.88,0.98)
 │   ├── TitleLabel / InfoLabel / TableLabel / DeckCountLabel
 │   ├── HandLabel / HandContainer (Control，手动重叠布局)
-│   ├── ActionPanel (HBox) / CardInfoLabel / TutorialLabel
-│   └── HintButton / HelpBtn / QuitButton   ← 工具行：样式 + 几何由 _style_game_tool_buttons() 接管（§8）
+│   ├── ActionPanel (HFlowContainer) / CardInfoLabel / TutorialLabel
+│   ├── LogLabel        ← 正文；底板 LogPanel + 标题条 LogTitleBar 由 _ensure_log_panel() 建在它前面
+│   ├── HintButton / HelpBtn / QuitButton
+│   │        ↑ 在 Main.tscn 里是静态子节点（只为编辑器里看得到），_style_game_tool_buttons()
+│   │          末尾会把它们 reparent 到 ContentLayer 末尾：状态栏底条 StatusBar 也在那层，
+│   │          树序在后才画得出来、点得到（几何不变，ContentLayer 是满屏零偏移的 Control）
+│   └── ContentLayer / OverlayLayer / ToastLayer   ← _ensure_layers() 运行时追加的层容器
 └── EndPage            ← 空容器；子节点全部由 _build_end_page() 生成（P8）
 ```
 
@@ -1109,13 +1123,13 @@ GameManager.init_game / init_tutorial
 
 ### 12.1 铁律：`const` 是桌面基准，放大只走运行时取值函数
 
-`GameUI.gd` 里所有几何 `const`（`TOOL_BTN_H=32` / `TOOL_BTN_TOP=558` / `DRAG_THRESHOLD=6` …）
+`GameUI.gd` 里所有几何 `const`（`TOOL_BTN_H=36` / `TOOL_BTN_TOP=12` / `DRAG_THRESHOLD=6` …）
 都被 `tests/verify_*.gd` 逐值断言。手机适配因此分两层：
 
 | 层 | 谁读 | 桌面 | 触屏 |
 |----|------|------|------|
-| `const TOOL_BTN_H` 等 | 测试 / 默认值 | 32 | 32（永不改） |
-| `_tool_btn_h()` 等取值函数 | 运行期调用点 | 32 | 48 |
+| `const TOOL_BTN_H` 等 | 测试 / 默认值 | 36 | 36（永不改） |
+| `_tool_btn_h()` 等取值函数 | 运行期调用点 | 36 | 48 |
 
 ```gdscript
 var _touch_ui: bool = false            # _ready(): 平台特性 + 命令行开关（见 12.1.1）

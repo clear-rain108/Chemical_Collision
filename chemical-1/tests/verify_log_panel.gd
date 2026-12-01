@@ -1,7 +1,7 @@
 # 验证右栏「日志 / 规则提醒」的可折叠标题栏：
 #   · 标题条常驻（26px），点一下折叠成一条、再点展开；
 #   · 展开高度跟着内容走（6 行日志不再固定 300px 空一大片）；
-#   · 底板左边缘不再压到「退出」按钮上；
+#   · 底板在左下角抽屉里（下沿固定 470、向上生长），不压手牌 / 提示条 / 操作面板列；
 #   · 折叠只收自己的高度，不改变「规则提醒占位时日志让位」的互斥关系。
 extends SceneTree
 
@@ -105,6 +105,24 @@ func _test_expanded(scene) -> void:
 	_check(label.get_theme_font_size("font_size") >= 12,
 		"日志字号保持 13（实际 %d）" % label.get_theme_font_size("font_size"))
 
+	# ---- T0：左下角抽屉（下沿固定 470，向上生长）----
+	_check(absf(r_panel.end.y - scene.LOG_DRAWER_BOTTOM) < 0.5,
+		"抽屉下沿贴 %.0f（实际 %.1f）" % [scene.LOG_DRAWER_BOTTOM, r_panel.end.y])
+	_check(absf(r_panel.position.x - scene.LOG_DRAWER_LEFT) < 0.5,
+		"抽屉左边缘 = %.0f（实际 %.1f）" % [scene.LOG_DRAWER_LEFT, r_panel.position.x])
+	_check(absf(r_panel.size.x - (scene.LOG_W + scene.LOG_PANEL_PAD)) < 0.5,
+		"抽屉宽 = LOG_W+PAD = %d（实际 %.1f）"
+			% [scene.LOG_W + scene.LOG_PANEL_PAD, r_panel.size.x])
+	_check(r_panel.position.y >= scene.LOG_DRAWER_TOP_MIN - 0.5,
+		"抽屉顶 %.1f 不低于 %.0f（不越过「桌面: …」）"
+			% [r_panel.position.y, scene.LOG_DRAWER_TOP_MIN])
+	var hand := Rect2(scene.hand_container.position, scene.hand_container.size)
+	var hint := Rect2(scene.card_info_label.position, scene.card_info_label.size)
+	var actions := Rect2(scene.action_panel.position, scene.action_panel.size)
+	_check(not r_panel.intersects(hand), "抽屉不压手牌带（%s vs %s）" % [str(r_panel), str(hand)])
+	_check(not r_panel.intersects(hint), "抽屉不压提示条（%s vs %s）" % [str(r_panel), str(hint)])
+	_check(not r_panel.intersects(actions), "抽屉不压操作面板列")
+
 
 # ---------------- 三、点标题折叠 / 再点展开 ----------------
 func _test_collapse(scene) -> void:
@@ -138,12 +156,17 @@ func _test_collapse(scene) -> void:
 		"刷新 / 新的日志不会自动展开（%.1f）" % panel.size.y)
 	title.emit_signal("pressed")
 
+	# 折叠只改高度，下沿与左边缘都不动（抽屉的「锚」）；与状态栏按钮簇垂直完全分开
 	var quit_btn = scene.quit_button
+	var collapsed_rect: Rect2 = panel.get_global_rect()
+	_check(absf(collapsed_rect.end.y - scene.LOG_DRAWER_BOTTOM) < 0.5,
+		"折叠后抽屉下沿仍贴 %.0f（实际 %.1f）" % [scene.LOG_DRAWER_BOTTOM, collapsed_rect.end.y])
+	_check(absf(collapsed_rect.position.x - scene.LOG_DRAWER_LEFT) < 0.5,
+		"折叠后抽屉左边缘仍 = %.0f（实际 %.1f）" % [scene.LOG_DRAWER_LEFT, collapsed_rect.position.x])
 	if quit_btn != null:
-		var quit_right: float = quit_btn.get_global_rect().end.x
-		var panel_left: float = panel.get_global_rect().position.x
-		_check(panel_left >= quit_right + 2.0,
-			"底板左边缘（%.1f）离开退出按钮右边缘（%.1f）" % [panel_left, quit_right])
+		_check(not collapsed_rect.intersects(quit_btn.get_global_rect()),
+			"抽屉与状态栏「退出游戏」按钮不相交（%s vs %s）"
+				% [str(collapsed_rect), str(quit_btn.get_global_rect())])
 
 
 

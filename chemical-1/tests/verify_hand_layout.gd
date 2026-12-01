@@ -80,8 +80,11 @@ func _test_info_and_tooltip(scene) -> void:
 	var info: Label = scene.card_info_label
 	_check(info != null, "CardInfoLabel 存在")
 	if info == null: return
-	_check(abs(info.size.x - 804.0) < 0.5 and abs(info.position.x - 16.0) < 0.5,
-		"信息栏已扩为手牌下方整宽区域 (x=%.1f w=%.1f)" % [info.position.x, info.size.x])
+	# T0 起提示条在牌桌底部居中（320..848）：左边让给日志抽屉，右边让给操作面板列
+	_check(abs(info.size.x - 528.0) < 0.5 and abs(info.position.x - 320.0) < 0.5,
+		"提示条居中于牌桌底部 (x=%.1f w=%.1f)" % [info.position.x, info.size.x])
+	_check(info.position.y + info.size.y <= scene.hand_container.position.y,
+		"提示条底 %.1f 不压手牌带顶 %.1f" % [info.position.y + info.size.y, scene.hand_container.position.y])
 
 	var before: String = info.text
 	# 悬停样式由状态机切换 normal；但引擎的 hover/pressed/focus 主题项必须显式接管，

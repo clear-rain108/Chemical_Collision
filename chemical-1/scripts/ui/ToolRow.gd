@@ -21,7 +21,7 @@ func _style_game_tool_buttons() -> void:
 	if _ui.hint_button == null or _ui.help_btn == null or _ui.quit_button == null:
 		return
 	# 几何归一：等高、同基线、等间距，右边界固定 → 三颗按钮不会再「各自为政」
-	# 触屏档：高 48、间距 20、顶边 542（_tool_btn_*() 取运行时值，const 仍是桌面基准）
+	# 触屏档：高 48、间距 12、顶边 6（_tool_btn_*() 取运行时值，const 仍是桌面基准）
 	var row: Array = [
 		[_ui.hint_button, _ui.TOOL_BTN_W_HINT, true, false],
 		[_ui.help_btn, _ui.TOOL_BTN_W_HELP, false, false],
@@ -41,6 +41,24 @@ func _style_game_tool_buttons() -> void:
 		b.size = Vector2(w, h)
 		b.position = Vector2(x, top)
 		x += w + _ui._tool_btn_gap()
+	# T0：按钮簇搬进状态栏后必须**画在深色底条之上**。
+	# 底条 `StatusBar` 建在 ContentLayer 里（与静态节点同 z，靠树序压在上面），
+	# 按钮若留在 GamePage 的静态树里就会被整条盖住、还点不到（底条 mouse_filter 是 STOP）。
+	# 搬到 ContentLayer 末尾：既是层容器既有的约定（桌面小卡同理），也不依赖「谁先建」。
+	_ensure_tool_buttons_on_top(row)
+
+
+# 把三颗工具按钮挪到内容层末尾（幂等：已在该层就只做一次 move_child）。
+# 位置是相对坐标，ContentLayer 是满屏零偏移的 Control，所以搬完几何不变。
+func _ensure_tool_buttons_on_top(row: Array) -> void:
+	var layer: Control = _ui._layer(0)
+	if layer == null:
+		return
+	for entry in row:
+		var b: Button = entry[0]
+		if b.get_parent() != layer:
+			b.reparent(layer, false)
+		layer.move_child(b, -1)
 
 
 # 单颗工具按钮的四态样式（normal / hover / pressed / disabled / focus）
@@ -71,7 +89,9 @@ func _style_tool_btn(b: Button, is_toggle: bool, danger: bool) -> void:
 	# 焦点框置空：否则键盘/点击后会出现默认主题的蓝框，跳出「白卡 + 深蓝灰按钮」的画风
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 
-	b.add_theme_font_size_override("font_size", _ui._touch_fs(14, 4))
+	# 触屏只 +2（16 号）：按钮簇右界锁死 1136、单元格宽 108/72/84 是设计值，
+	# 18 号的「退出游戏」最小宽 ≈ 92 会顶出右界（实测把整簇撑到 1144）。
+	b.add_theme_font_size_override("font_size", _ui._touch_fs(14, 2))
 	b.add_theme_color_override("font_color", Color(1, 1, 1, 1))
 	b.add_theme_color_override("font_hover_color", Color(1, 1, 1, 1))
 	b.add_theme_color_override("font_pressed_color", Color(1, 1, 1, 1))

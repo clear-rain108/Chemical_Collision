@@ -2,7 +2,7 @@
 #   1) 样式接管：不再画引擎默认主题（normal / hover / pressed / disabled / focus 全自定义）
 #   2) 语义态：提示 toggle 的「开」= 主题蓝实底（原来开/关长得一模一样）；
 #      退出按钮只把 hover / pressed 转暖红，静止态仍与其它按钮同色
-#   3) 几何归一：等高 32、同基线 y=558、间距 10、右边界对齐 x=820；「按序 ⇅」并进同一行
+#   3) 几何归一：等高 36、同基线 y=12（状态栏内）、间距 8、右边界对齐 x=1136；「按序 ⇅」并进同一行
 #   4) 教程第零关「按钮区」高亮框完整包住三颗按钮，且与常量同源
 #   5) 悬停缩放：pivot 居中 + 1.05（与 _mkb 共用 _attach_btn_motion）
 extends SceneTree
@@ -54,6 +54,7 @@ func _run():
 	_test_semantic_states(scene)
 	_test_geometry(scene)
 	_test_row_clearance(scene)
+	_test_render_order(scene)
 	_test_reorder_row(scene)
 	_test_tutorial_rect(scene)
 	await _test_motion(scene)
@@ -177,14 +178,14 @@ func _test_geometry(scene) -> void:
 	var qb = scene.quit_button
 	var h: int = scene.TOOL_BTN_H
 	_check(hb.size.is_equal_approx(Vector2(scene.TOOL_BTN_W_HINT, h)),
-		"提示 132×32（实际 %s）" % str(hb.size))
+		"提示 %d×%d（实际 %s）" % [scene.TOOL_BTN_W_HINT, h, str(hb.size)])
 	_check(hh.size.is_equal_approx(Vector2(scene.TOOL_BTN_W_HELP, h)),
-		"帮助 96×32（实际 %s）" % str(hh.size))
+		"帮助 %d×%d（实际 %s）" % [scene.TOOL_BTN_W_HELP, h, str(hh.size)])
 	_check(qb.size.is_equal_approx(Vector2(scene.TOOL_BTN_W_QUIT, h)),
-		"退出 112×32（实际 %s）" % str(qb.size))
+		"退出 %d×%d（实际 %s）" % [scene.TOOL_BTN_W_QUIT, h, str(qb.size)])
 	_check(hb.position.y == scene.TOOL_BTN_TOP and hh.position.y == scene.TOOL_BTN_TOP
 			and qb.position.y == scene.TOOL_BTN_TOP,
-		"三颗按钮同一基线 y=%d（原来 567 / 568 / 569）" % scene.TOOL_BTN_TOP)
+		"三颗按钮同一基线 y=%d（状态栏内垂直居中）" % scene.TOOL_BTN_TOP)
 	_check(is_equal_approx(hh.position.x, hb.position.x + hb.size.x + scene.TOOL_BTN_GAP),
 		"提示→帮助 间距 %d（实际 %.0f）"
 			% [scene.TOOL_BTN_GAP, hh.position.x - hb.position.x - hb.size.x])
@@ -192,27 +193,67 @@ func _test_geometry(scene) -> void:
 		"帮助→退出 间距 %d（实际 %.0f）"
 			% [scene.TOOL_BTN_GAP, qb.position.x - hh.position.x - hh.size.x])
 	_check(is_equal_approx(qb.position.x + qb.size.x, scene.TOOL_BTN_RIGHT),
-		"右边界对齐 x=%d（与手牌列 / 信息栏同一条竖线）" % scene.TOOL_BTN_RIGHT)
+		"右边界对齐 x=%d（画布 1152 留 16px）" % scene.TOOL_BTN_RIGHT)
 	_check(hb.text == "显示提示" and hh.text == "帮助" and qb.text == "退出游戏",
 		"文本未被改写（只动样式和几何）")
 
 
 # ---------------- 6. 与相邻区块不重叠 ----------------
+# T0 起这条工具行在**顶部状态栏右端**（底部那一条 y 558..590 已让给手牌带）：
+# 位置约束从「夹在信息栏与出牌区之间」改成「整簇落在 0..60 的状态栏内、不吃状态栏文字」。
 func _test_row_clearance(scene) -> void:
 	var hb = scene.hint_button
 	var qb = scene.quit_button
 	var row := Rect2(hb.position,
 			Vector2(qb.position.x + qb.size.x - hb.position.x, hb.size.y))
-	print("  工具行 bbox = %s" % str(row))
+	print("  工具按钮簇 bbox = %s" % str(row))
+	var bar := Rect2(Vector2.ZERO, Vector2(1152, 60))
+	_check(bar.encloses(row), "工具按钮簇完全落在状态栏内（%s ⊆ %s）" % [str(row), str(bar)])
+	_check(row.position.y >= 4.0 and row.end.y <= 56.0,
+		"簇上下各留 ≥4px 呼吸（%.0f .. %.0f）" % [row.position.y, row.end.y])
+
+	var lbl: Label = scene.status_bar_label
+	_check(lbl != null, "状态栏文字节点存在")
+	if lbl != null:
+		var lr := Rect2(lbl.position, lbl.size)
+		_check(not row.intersects(lr), "按钮簇不压状态栏文字（%s vs %s）" % [str(row), str(lr)])
+		_check(row.position.x >= lr.end.x,
+			"按钮簇在文字右侧（gap %.0f）" % (row.position.x - lr.end.x))
+
 	var info := Rect2(scene.card_info_label.position, scene.card_info_label.size)
 	var actions := Rect2(scene.action_panel.position, scene.action_panel.size)
-	_check(not row.intersects(info), "工具行不压 CardInfoLabel")
-	_check(not row.intersects(actions), "工具行不压 ActionPanel（出牌区）")
-	_check(row.position.y >= info.position.y + info.size.y,
-		"工具行在信息栏下方（gap %.0f）" % (row.position.y - info.position.y - info.size.y))
-	_check(row.position.y + row.size.y <= actions.position.y,
-		"工具行在出牌区上方（gap %.0f）" % (actions.position.y - row.position.y - row.size.y))
-	_check(Rect2(Vector2.ZERO, scene.game_page.size).encloses(row), "工具行完全在 GamePage 内")
+	var hand := Rect2(scene.hand_container.position, scene.hand_container.size)
+	_check(not row.intersects(info), "工具按钮簇不压提示条")
+	_check(not row.intersects(actions), "工具按钮簇不压操作面板列")
+	_check(not row.intersects(hand), "工具按钮簇不压手牌带")
+	_check(Rect2(Vector2.ZERO, scene.game_page.size).encloses(row), "工具按钮簇完全在 GamePage 内")
+
+
+# ---------------- 6.5 叠放顺序（T0：搬进状态栏后必须画在底条之上） ----------------
+# 状态栏底条是 ContentLayer 里的一整条 ColorRect（1152×60，mouse_filter 默认 STOP）。
+# ContentLayer 与静态节点同 z、靠树序压在上面 —— 按钮若留在 GamePage 静态树里，
+# 就会被底条整个盖住（看不见），点击也先落到底条上（点不到）。几何断言查不出这种事，
+# 所以这里直接断言「同一层 + 树序在底条之后」。
+func _test_render_order(scene) -> void:
+	var layer: Control = scene.get_node_or_null("GamePage/ContentLayer")
+	_check(layer != null, "ContentLayer 已建")
+	if layer == null:
+		return
+	var bar: Node = layer.get_node_or_null("StatusBar")
+	_check(bar != null, "状态栏底条命名为 StatusBar")
+	if bar == null:
+		return
+	var bar_idx: int = bar.get_index()
+	for pair in _buttons(scene):
+		var nm: String = pair[0]
+		var b: Button = pair[1]
+		_check(b.get_parent() == layer, "%s 挂在 ContentLayer（与底条同层，才会按树序叠）" % nm)
+		if b.get_parent() == layer:
+			_check(b.get_index() > bar_idx,
+				"%s 的树序 %d 在底条 %d 之后（画得出来、点得到）"
+					% [nm, b.get_index(), bar_idx])
+		# 底条不吃按钮的点击：按钮自己必须是可点状态
+		_check(b.mouse_filter == Control.MOUSE_FILTER_STOP, "%s 本体可收点击" % nm)
 
 
 # ---------------- 7. 「按序 ⇅」并进同一行 ----------------
@@ -222,12 +263,14 @@ func _test_reorder_row(scene) -> void:
 	if not (rb is Button):
 		return
 	_check(rb.size.is_equal_approx(Vector2(scene.REORDER_BTN_W, scene.TOOL_BTN_H)),
-		"按序按钮与工具行等高 112×32（实际 %s）" % str(rb.size))
+		"按序按钮与工具行等高 %d×%d（实际 %s）"
+			% [scene.REORDER_BTN_W, scene.TOOL_BTN_H, str(rb.size)])
 	_check(rb.position.y == scene.TOOL_BTN_TOP,
-		"按序按钮与工具行同一基线 y=%d（原来 528，和工具行两行错位）" % scene.TOOL_BTN_TOP)
+		"按序按钮与工具行同一基线 y=%d" % scene.TOOL_BTN_TOP)
 	_check(is_equal_approx(scene.hint_button.position.x,
 			rb.position.x + rb.size.x + scene.TOOL_BTN_GAP),
 		"按序→提示 间距 %d" % scene.TOOL_BTN_GAP)
+	_check(rb.position.x >= 0.0, "按序按钮左界 %.0f 仍画布内" % rb.position.x)
 	_check(not rb.visible, "按序按钮默认隐藏（仍只在手动排列模式出现）")
 
 

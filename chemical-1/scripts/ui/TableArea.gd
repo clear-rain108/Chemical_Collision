@@ -25,6 +25,7 @@ func _build_status_bar() -> void:
 		return
 	# 深蓝灰背景条（60px，覆盖顶部）
 	var bar = ColorRect.new()
+	bar.name = "StatusBar"
 	bar.color = Color(0.173, 0.243, 0.314, 1.0)   # #2C3E50
 	bar.position = Vector2(0, 0)
 	bar.size = Vector2(1152, 60)
@@ -33,7 +34,10 @@ func _build_status_bar() -> void:
 	# 状态栏文字
 	var lbl = Label.new()
 	lbl.position = Vector2(16, 8)
-	lbl.size = Vector2(1240, 44)
+	# 右端 856..1136 是工具按钮簇（提示 / 帮助 / 退出，见 §八之四）：
+	# 文字到 840 截止，超长用省略号收尾，不会顶到按钮上
+	lbl.size = Vector2(824, 44)
+	lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	lbl.add_theme_font_size_override("font_size", 16)
 	lbl.add_theme_color_override("font_color", Color(1, 1, 1, 1))
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
