@@ -165,16 +165,64 @@ func _build_status_bar() -> void:
 	# 节点仍留着（_update_info_label 照常写文本，verify_game_mode 读它做纯数据断言），
 	# 只是不可见：卡上已有名字 / 手牌数 / 徽章，文字链再抄一遍就是重复。
 	# 已知取舍：这条 Label 里原本还挂着「【特殊模式】摘要 / 【补充规则】」两行 ——
-	# 模式名状态栏第一行已有（D24），补充规则只在开局选择时决定、中途不再变化，
-	# 需要复查时走帮助页；等 §6「中央区上一手」的副标题位定下来再考虑挪过去。
+	# §11 已把它们安置到右栏窄条（_build_mode_strip / _update_mode_strip），
+	# InfoLabel 从此只作为纯数据源保留（长文案照写，verify_game_mode 在读）。
 	var info = _ui.game_page.get_node_or_null("InfoLabel")
 	if info: info.visible = false
 	# 下方标签的纵向坐标已直接写在 Main.tscn 中（不再运行时下移，避免与桌面牌重叠）
+	_build_mode_strip()
 
+
+# -------- §11：模式 / 补充规则窄条（InfoLabel 退休后那两行的落点）--------
+# InfoLabel 从 §2 起整块隐藏，它最后两行（【特殊模式】差异摘要 / 【补充规则】四项）
+# 就此没了落点：状态栏只给模式名（D24），四条规则开关开了也看不见。右栏 824..1136
+# 在警告 toast（62..178）与牌桌框（顶 290）之间正好空着，用 52 高常驻一条
+# （12 号字三行：模式摘要最多折两行 + 规则一行；几何见 Layout.mode_strip_rect）。
+#
+# 三条约束：
+#   1) 标准局 + 四条规则全关 → visible = false（标准局一个字都不多，D24 口径）；
+#   2) 教程局一律隐藏 —— 教程文本带 620..1125 × 186..284 与窄条横向重叠，而
+#      TutorialLabel 的可见条件正是 tutorial_level > 0 / level0_phase >= 3，
+#      这里用同一条件，两者永不同屏（Layout.band_violations 的前提）；
+#   3) 文案用短名（「有机物·顺序·互化·元素限制+N」，点号分隔省字符）：312px 只
+#      放得下 24 个 12 号汉字，全名会被省略号吃掉后半句。InfoLabel 里的长文案保持原样
+#      （verify_game_mode 读它做数据断言），这里只是另一份更短的表述。
+func _build_mode_strip() -> void:
+	if _ui.game_page == null or not is_instance_valid(_ui.game_page):
+		return
+	if _ui.mode_strip_panel != null and is_instance_valid(_ui.mode_strip_panel):
+		return
+	var r: Rect2 = LAYOUT.mode_strip_rect()
+	var panel := Panel.new()
+	panel.name = "ModeStripPanel"
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_theme_stylebox_override("panel", _ui._make_panel_style("mode_strip"))
+	panel.position = r.position
+	panel.size = r.size
+	panel.visible = false
+	# 与牌桌框同在 ContentLayer，靠树序压在静态节点之上；不吃点击
+	_ui._layer(0).add_child(panel)
+	_ui.mode_strip_panel = panel
+
+	var lbl := Label.new()
+	lbl.name = "ModeStripLabel"
+	lbl.position = Vector2(LAYOUT.MODE_STRIP_PAD, 0.0)
+	lbl.size = Vector2(r.size.x - LAYOUT.MODE_STRIP_PAD * 2.0, r.size.y)
+	lbl.add_theme_font_size_override("font_size", 12)
+	lbl.add_theme_color_override("font_color", Color(0.32, 0.36, 0.42, 1.0))   # #525C6B
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl.max_lines_visible = LAYOUT.MODE_STRIP_MAX_LINES
+	lbl.clip_text = true
+	lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(lbl)
+	_ui.mode_strip_label = lbl
 
 
 # -------- 搬运自 scripts/GameUI.gd 第 3216-3243 行（M5 改写成三行）--------
 func _update_status_bar() -> void:
+	_update_mode_strip()
 	if not _ui.status_bar_label or not _ui.game_manager:
 		return
 	var cp = _ui.game_manager.get_current_player()
@@ -200,6 +248,40 @@ func _update_status_bar() -> void:
 		_ui.status_dir_label.text = _ui.ui_ring.status_text(_ui.game_manager)
 		_ui.status_dir_label.add_theme_color_override("font_color",
 			_ui.ui_ring.status_color(_ui.game_manager))
+
+
+# 窄条内容：模式摘要 + 补充规则（\n 分隔；52 高最多三行，模式摘要「名字：差异1 · 差异2」
+# 自己会折成两行，规则行跟在后面）。
+# 与 _format_player_status() 的关系：那边是 InfoLabel 的完整文案（长名 + 元素清单，
+# 测试在读），这里只求「一眼知道这局改了什么」，所以名字取短、元素限制只给 +N。
+func _update_mode_strip() -> void:
+	if _ui.mode_strip_panel == null or not is_instance_valid(_ui.mode_strip_panel):
+		return
+	var gm = _ui.game_manager
+	if gm == null:
+		_ui.mode_strip_panel.visible = false
+		return
+	# 教程局：与 TutorialLabel 同口径（教程文本带与窄条横向重叠，必须互斥）
+	if gm.tutorial_level > 0 or gm.tutorial_level0_phase >= 3:
+		_ui.mode_strip_panel.visible = false
+		return
+	var parts: Array = []
+	if not gm.is_standard_game_mode():
+		var diff: String = gm.get_game_mode_summary()
+		parts.append("【特殊模式】%s" % (diff if diff != "" else gm.get_game_mode_name()))
+	var rules: Array = []
+	if gm.get_organic_rules_enabled(): rules.append("有机物")
+	if gm.get_sequence_rules_enabled(): rules.append("顺序")
+	if gm.get_halogen_exchange_allowed(): rules.append("互化")
+	if gm.get_element_limit_enabled():
+		var extras: Array = gm.get_allowed_extra_elements()
+		rules.append("元素限制" if extras.is_empty() else "元素限制+%d" % extras.size())
+	if not rules.is_empty():
+		parts.append("【补充规则】" + "·".join(rules))
+	_ui.mode_strip_panel.visible = not parts.is_empty()
+	if _ui.mode_strip_label != null and is_instance_valid(_ui.mode_strip_label):
+		_ui.mode_strip_label.text = "\n".join(parts)
+
 
 
 # 阶段：弃牌（手牌达上限时点）单独说，其余都是出牌阶段。

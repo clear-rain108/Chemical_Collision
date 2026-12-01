@@ -14,6 +14,7 @@
 #   y   0 .. 60    状态栏      （左：回合·阶段 / 牌权；中：出牌方向；右：五格工具按钮）
 #   y  62 .. 470   牌桌区      （玩家链 / 桌面大标题 / 牌桌框 / 方向环 / 教程文本）
 #   y 186 .. 284   教程文本    （TutorialLabel，牌桌框之上）
+#   y 186 .. 238   模式窄条    （右栏常驻：特殊模式差异 / 补充规则四项；教程局隐藏）
 #   y 290 .. 426   牌桌框      （标题 + 出牌槽 + 牌库堆；左让抽屉、右让操作面板列）
 #   y 430 .. 470   提示条      （CardInfoLabel，牌桌底部居中）
 #   y 186 .. 466   日志抽屉    （左下角，向上生长：标题条 + 正文）
@@ -180,6 +181,28 @@ const TUTORIAL_LEFT := 620.0
 const TUTORIAL_TOP := 186.0
 const TUTORIAL_W := 505.0
 const TUTORIAL_H := 98.0
+
+# ---- 模式 / 补充规则窄条（§11：InfoLabel 退休后这两行的落点）----
+# InfoLabel 从 §2 起整块隐藏，它最后两行就此悬空：
+#   · 【特殊模式】差异摘要（「无冷却 + 溢出免疫关闭」）—— 状态栏只给模式名，不给差异；
+#   · 【补充规则】四项 —— 开了也看不见，只能回开局页 / 帮助页翻。
+# 右栏 824..1136 在警告 toast（62..178）与牌桌框（顶 290）之间正好空着，放一条常驻窄条：
+#   上 186 —— 警告 toast 底 178 之下 8px；
+#   左 824 —— 与席位卡带右沿 / 警告 toast 左沿同一条竖线；
+#   右 1136 —— 画布 1152 内缩 16（与 toast 同右沿）；
+#   高 52 —— 12 号字三行（每行最小高 17）：模式摘要最长要折两行
+#             （「【特殊模式】骷髅炸金服：族炸无冷却 · 溢出化合物不免疫族炸」= 30 字
+#             ≈ 360px，296px 宽放不下），补充规则再占一行；再多就省略号。
+# 它和教程文本带（620..1125 × 186..284）横向重叠 —— 所以教程局一律不显示窄条
+# （与 TutorialLabel 的可见条件同口径，见 TableArea._update_mode_strip）；
+# band_violations 断言的是「两者永不同屏」这条前提，不是「几何不相交」。
+const WARNING_TOAST_BOTTOM := 178.0            # = GameUI.WARNING_TOAST_RECT(824,62,312,116) 的下沿
+const MODE_STRIP_LEFT := 824.0
+const MODE_STRIP_RIGHT := 1136.0
+const MODE_STRIP_TOP := 186.0
+const MODE_STRIP_H := 52.0
+const MODE_STRIP_PAD := 8.0                    # 文字左右内缩（312 减 16 = 296 ≈ 24 个 12 号汉字）
+const MODE_STRIP_MAX_LINES := 3                # 模式摘要最多 2 行 + 补充规则 1 行
 
 # ---- 日志抽屉（左下角，底板 / 标题条 / 正文同一原点）----
 const LOG_LEFT := 44.0
@@ -401,6 +424,12 @@ static func tutorial_band() -> Rect2:
 	return Rect2(TUTORIAL_LEFT, TUTORIAL_TOP, TUTORIAL_W, TUTORIAL_H)
 
 
+# 模式 / 补充规则窄条：非标准局 / 有补充规则才有内容，其余情况整块隐藏（零噪音）
+static func mode_strip_rect() -> Rect2:
+	return Rect2(MODE_STRIP_LEFT, MODE_STRIP_TOP,
+		MODE_STRIP_RIGHT - MODE_STRIP_LEFT, MODE_STRIP_H)
+
+
 # 一行的间距：牌少时用 MINI_STEP_MAX，牌多时压缩到刚好排满可用区
 static func table_slot_step(n: int) -> float:
 	if n <= 1:
@@ -602,5 +631,25 @@ static func band_violations() -> Array:
 				m["pile_step"] * float(SEAT_PILE_COUNT - 1), 0.0) + Vector2(m["pile_card"])
 			if pile_last.x > sr.end.x + 0.01 or pile_last.y > sr.end.y + 0.01:
 				out.append("席位卡牌背堆右下角 %s 出了卡 %s" % [str(pile_last), str(sr)])
+	# ---- 模式 / 补充规则窄条（§11）：右栏上部，上让警告 toast、下让牌桌框 / 操作面板列 ----
+	var strip := mode_strip_rect()
+	if not board.encloses(strip):
+		out.append("模式窄条 %s 不在牌桌带 %s 内" % [str(strip), str(board)])
+	if strip.end.x > CANVAS_W:
+		out.append("模式窄条右 %.0f 出画布 %.0f" % [strip.end.x, CANVAS_W])
+	if strip.position.y < WARNING_TOAST_BOTTOM:
+		out.append("模式窄条顶 %.0f 压到警告 toast 底 %.0f"
+			% [strip.position.y, WARNING_TOAST_BOTTOM])
+	if strip.end.y > table.position.y:
+		out.append("模式窄条底 %.0f 压到牌桌框顶 %.0f" % [strip.end.y, table.position.y])
+	if strip.end.y > ACTION_TOP_MIN:
+		out.append("模式窄条底 %.0f 压到操作面板列顶下限 %.0f"
+			% [strip.end.y, ACTION_TOP_MIN])
+	if strip.position.x < LOG_LEFT + LOG_W:
+		out.append("模式窄条左 %.0f 压到日志抽屉右 %.0f"
+			% [strip.position.x, LOG_LEFT + LOG_W])
+	if not is_equal_approx(strip.position.x, SEAT_BAND_RIGHT):
+		out.append("模式窄条左 %.0f 与席位卡带右沿 %.0f 不在一条竖线上"
+			% [strip.position.x, SEAT_BAND_RIGHT])
 	return out
 

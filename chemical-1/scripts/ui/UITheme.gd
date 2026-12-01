@@ -28,6 +28,7 @@ func _init(ui) -> void:
 #       table_frame / deck_pile（M1 牌桌框 + 牌库堆）
 #       seat_card / seat_card_active / seat_avatar / seat_avatar_active /
 #       seat_card_back / seat_badge_* / seat_active_dot（M3 §2 席位卡）
+#       mode_strip（§11 模式 / 补充规则窄条）
 #       toast_warning / toast_info
 #
 # 两个入口，`match` 只有一份（数值仍只有一处真源）：
@@ -127,6 +128,10 @@ func _build_style(kind: String) -> StyleBoxFlat:
 		"seat_active_dot":
 			# 卡右下角的「轮到它」小实心圆（半径同样在 Seats.gd 里按几何设）
 			_style_base(sb, SEAT_ACTIVE_GREEN, Color(0, 0, 0, 0), 0, 999, false)
+		"mode_strip":
+			# 模式 / 补充规则窄条（§11）：比日志底板更淡的一片白，只做「有这句话」的托底。
+			# 无阴影、描边细 —— 它是常驻提示，不是浮起来的卡（不能抢牌桌的视觉重心）。
+			_style_base(sb, Color(1.0, 1.0, 1.0, 0.55), Color(0.83, 0.87, 0.92, 1.0), _ui.BORDER_W, _ui.BUTTON_RADIUS, false)
 
 		"tab_on":
 			# 帮助中心 Tab（选中）：白底 + 底部 3px 蓝色下划线

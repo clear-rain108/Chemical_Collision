@@ -171,7 +171,8 @@ detect_pattern(cards, skip_clan_bomb=false) 判定优先级:
 - 联机：**房主的选择**随 `game_start` 的 `config.game_mode` 下发，客人本地选择会被覆盖（协议 v4，新旧包不能同房）。
 - 教程局**强制标准局**（`init_tutorial()` 里钉死）：教学文案与判定必须一一对应，否则攻略与牌桌对不上。
 - 可发现性（标准局一个字都不多）：开局日志「【特殊模式】…」；顶部状态栏末尾「｜ 模式 骷髅炸金服」；
-  玩家链一行「【特殊模式】…」；结算页一行「对局模式：…」。
+  游戏页右栏常驻窄条「【特殊模式】…」（§11，`Layout.mode_strip_rect()`）；结算页一行「对局模式：…」。
+  窄条同时也是**补充规则**（有机物 / 顺序 / 互化 / 元素限制）在游戏页的唯一出口 —— 教程局隐藏。
 - 指纹含 `mode=%d`：模式直接决定族炸合法性，漏传不会当场报错，而是**第一颗族炸才爆 -109**。
 - 回归用例：`tests/verify_game_mode.gd`（M0 模式表 / M1 标准局冷却 / M2 无冷却 / M3 链中可再炸 /
   M4 溢出免疫关闭 / M5 教程强制标准 / M6 联机 config 与两端指纹 / M7 快照与指纹 / M8 日志与 getter / M9 UI 链路）。
@@ -599,7 +600,8 @@ GameManager.init_game / init_tutorial
 
 四条开关的状态在开局时写入 `GameManager.organic_rules_enabled` / `sequence_rules_enabled` /
 `halogen_exchange_allowed` / `element_limit_enabled` + `allowed_extra_elements`（`_init_game()` 从小页读入）；
-任一开启，游戏页信息栏会显示"【补充规则】…"，结算页「本局规则」也会给出 ✓/✗ 与元素种数。
+任一开启，游戏页**右栏常驻窄条**会显示「【补充规则】有机物·顺序·互化·元素限制+N」（`Layout.mode_strip_rect()`，教程局隐藏），
+结算页「本局规则」也会给出 ✓/✗ 与元素种数。
 
 ### 16.1 有机物胜利规则
 

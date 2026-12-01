@@ -9,7 +9,7 @@
 > **不要照旧稿改回去**。
 >
 > **状态图例**：✅ 已落地 ｜ 🟡 部分 / 有缺口 ｜ ⬜ 未开工 ｜ ⏸ 待决策 ｜ ⛔ 受阻
-> **最后更新**：2026-12-01（M3 §2 席位卡收工；全量 **61 套 / 61 通过**）
+> **最后更新**：2026-12-01（§3.4 模式 / 补充规则窄条落地；全量 **62 套 / 62 通过**）
 
 ---
 
@@ -28,10 +28,10 @@
 | 8 | 手牌弧形（只改 y） | ✅ | `ui/HandView.gd` `_hand_arc_offset()` |
 | 9 | 状态栏三行去重 | ✅ | `ui/TableArea.gd` `_update_status_bar()` |
 | 10 | 按钮文案差异（「重排 ⇅ / 音效」保留） | ✅ 不改 | 记录备查 |
-| 11 | `InfoLabel` 的【特殊模式】/【补充规则】落点 | 🟡 已知缺口 | 见 §3.4 |
+| 11 | `InfoLabel` 的【特殊模式】/【补充规则】落点 | ✅ | `ui/TableArea.gd` `_build_mode_strip()` / `_update_mode_strip()` + `Layout.mode_strip_rect()` |
 | 12 | 手牌宽排 / ±10° 旋转 | ⏸ | 见 §3.5 |
 
-**当前一分钱还没做的只有 §1 和 §12 两个待决策项**；§3 / §6 / §11 是「已经有骨架，缺后半截」。
+**现在一分钱还没做的只剩 §1**；§3 / §6 已有骨架、缺后半截；§11 已收口；§12 待拍板。
 
 ---
 
@@ -109,16 +109,29 @@ table_grid_x() → i = 1..7：x = 30 + i*150，y 82..456，1px #E7EEF8   （周�
 **顺带**：给「状态栏不出现『牌库』字样」补一条断言（M5 已删，防回归）。
 **风险**：低（纯绘制 + 一个数字）。
 
-### 3.4（§11 / M3 §2 遗留）`InfoLabel` 两行文案落点 —— 止血项
+### 3.4（§11 / 原 M3 §2 遗留）`InfoLabel` 两行文案落点 —— ✅ 已落地
 
-**现状**：`InfoLabel` 已 `visible = false`，它最后两行从牌桌上彻底消失：
+**问题**：`InfoLabel` 从 §2 起 `visible = false`，它最后两行从牌桌上彻底消失：
 
-- `【特殊模式】<差异摘要>`（非标准局才有；状态栏只给模式名，不给「无冷却 + 溢出免疫关闭」这种差异）；
+- `【特殊模式】<差异摘要>`（非标准局才有；状态栏只给模式名，不给「族炸无冷却 / 溢出化合物不免疫族炸」这种差异）；
 - `【补充规则】有机物胜利 / 顺序牌型 / 卤族互化 / 元素限制`（**开了也看不到**，只能回开局页 / 帮助页）。
 
-**建议**：右栏新增常驻窄条 `Layout.mode_strip_rect()` = (824, 250) 312×28，一行 12px 灰字；
-标准局 + 四条规则全关 → `visible = false`（零噪音，与 D24 口径一致）。
-**风险**：低（纯新增 + 10 条断言）。
+**实装**（与本节原建议的差别：位置从 (824,250) 312×28 挪到 **186**，高度 28 → **52**）：
+
+| 项 | 实际值 |
+|---|---|
+| 几何 | `Layout.mode_strip_rect()` = (824, 186) 312×52 —— 上让警告 toast（底 178）8px、左沿与席位卡带右沿 / toast 左沿同线、右沿 1136、底 238（远离牌桌框顶 290 / 操作面板顶下限 300） |
+| 为什么不是 250 / 28 高 | 250 会落在教程文本带（186..284）中线，且 28 只够一行；模式摘要「骷髅炸金服：族炸无冷却 · 溢出化合物不免疫族炸」有 30 字，296px 宽必须折两行，规则行还得占一行 → 3 行 = 52 |
+| 内容 | `【特殊模式】<名字：差异 · 差异>` + `【补充规则】有机物·顺序·互化·元素限制+N`（短名 + 点号分隔，312px 只放得下 24 个 12 号汉字） |
+| 显隐 | 标准局 + 四条规则全关 → 隐藏（零噪音）；**教程局一律隐藏**（教程文本带与窄条横向相交，判定条件与 `TutorialLabel` 同源） |
+| 样式 | `UITheme` kind `mode_strip`；12 号 #525C6B、`max_lines_visible = 3`、`clip_text` |
+| 刷新 | `TableArea._update_status_bar()` 第一行调 `_update_mode_strip()`（早退分支也会清掉） |
+
+**不再动的东西**：`InfoLabel` 仍隐藏、仍写完整长文案（`verify_game_mode` 在读），4 行预算
+`INFO_LABEL_MAX_LINES` 不变；窄条是新增的 `ModeStripPanel` / `ModeStripLabel`（`ContentLayer`，不吃点击）。
+
+**回归**：`tests/verify_mode_strip.gd` **45 条**（几何 / 与教程带相交这一前提 / 节点层级 /
+标准局隐藏 / 特殊模式 / 四条规则逐条叠加 / 两者并存两段 / 教程互斥 / `InfoLabel` 契约 / 幂等）。
 
 ### 3.5 ⏸ 待决策（先记录，不排期）
 
@@ -143,10 +156,10 @@ table_grid_x() → i = 1..7：x = 30 + i*150，y 82..456，1px #E7EEF8   （周�
 
 ```bat
 %TEMP%\all.bat
-:: 期望末行 RESULT: 61/61 PASSED
+:: 期望末行 RESULT: 62/62 PASSED
 
 :: 定点
-%TEMP%\gtm.bat tests/verify_layout.gd tests/verify_table_area.gd tests/verify_seats.gd tests/verify_tutorial_layout.gd tests/verify_hand_layout.gd tests/verify_motion.gd
+%TEMP%\gtm.bat tests/verify_layout.gd tests/verify_table_area.gd tests/verify_seats.gd tests/verify_mode_strip.gd tests/verify_tutorial_layout.gd tests/verify_hand_layout.gd tests/verify_motion.gd
 ```
 
 **人工**（每次改动后至少走一遍）：
@@ -163,8 +176,8 @@ table_grid_x() → i = 1..7：x = 30 + i*150，y 82..456，1px #E7EEF8   （周�
 
 | 顺序 | 任务 | 风险 | 产出 |
 |---|---|---|---|
-| 1 | 提交 M3 §2（席位卡） | 低 | 干净的里程碑节点 |
-| 2 | §3.4 模式 / 补充规则窄条 | 低 | 止血「开了规则看不见」 |
+| 1 | 提交 M3 §2（席位卡） | 低 | 干净的里程碑节点 ✅ |
+| 2 | §3.4 模式 / 补充规则窄条 | 低 | 止血「开了规则看不见」✅ |
 | 3 | §3.1 桌面底板铺满 | 中高 | 观感最大跃升 |
 | 4 | §3.2 中央「上一手」 | 中 | v7 中央区成型 |
 | 5 | §3.3 牌库堆形态 | 低 | 细节收口 |
@@ -179,4 +192,5 @@ table_grid_x() → i = 1..7：x = 30 + i*150，y 82..456，1px #E7EEF8   （周�
 | 2026-11-2x | M1 牌桌框 / M2 工具簇 3→5 / M3 手牌弧 / M5 状态栏三行 + 方向环 依次落地 |
 | 2026-12-01 | M3 §2 席位卡落地：`ui/Seats.gd` + `Layout.seat_*`；`InfoLabel` / `TableTitleLabel` 退休；<br>牌桌文案搬进框内标题行；`CardMotion` 兜底与 `Level0Overlay` 改走 Layout；`verify_seats` 76 条；全量 61 套绿 |
 | 2026-12-01 | 本文建立：把旧稿 `M3_待改清单_Cline.md` 与实际实现对齐，列出 8 条修订 + 5 项剩余工作 |
+| 2026-12-01 | §3.4 落地：`Layout.mode_strip_rect()` (824,186) 312×52 + `TableArea._build/_update_mode_strip()` +<br>`UITheme` kind `mode_strip`；标准局零噪音、教程局隐藏（与 TutorialLabel 同源条件）；<br>`verify_mode_strip` 45 条 + `band_violations` 新增 6 条；全量 **62 套绿** |
 

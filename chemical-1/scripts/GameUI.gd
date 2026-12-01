@@ -127,6 +127,8 @@ var table_frame: Panel = null           # 牌桌框（M1：桌面底色 + 标题
 var table_title_label: Label = null     # 牌桌框左上角「桌面」小标题
 var deck_pile: Panel = null             # 牌库堆（卡背）
 var deck_pile_label: Label = null       # 牌库堆上的剩余张数
+var mode_strip_panel: Panel = null      # 模式 / 补充规则窄条（§11：右栏常驻提示）
+var mode_strip_label: Label = null      # 窄条文字（【特殊模式】差异 / 【补充规则】四项）
 var log_label: Label = null             # 游戏日志
 var _log_panel: Panel = null            # 日志底板（半透明圆角，与 log_label 同显隐）
 var _log_title: Button = null           # 日志标题条（点一下折叠 / 展开）
@@ -1407,6 +1409,15 @@ func _build_status_bar() -> void:
 # -------- M1：牌桌框（桌面底色 / 标题 / 牌库堆），同样在 TableArea.gd --------
 func _build_table_decor() -> void:
 	ui_table._build_table_decor()
+
+
+# -------- §11：模式 / 补充规则窄条（InfoLabel 退休后那两行的落点）--------
+func _build_mode_strip() -> void:
+	ui_table._build_mode_strip()
+
+
+func _update_mode_strip() -> void:
+	ui_table._update_mode_strip()
 
 
 # -------- M5（§7）：出牌方向环在 scripts/ui/DirectionRing.gd --------
