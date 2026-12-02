@@ -135,11 +135,14 @@ const SEAT_PILE_POS := Vector2(62.0, 56.0)     # 一小摞牌背：第一张左�
 const SEAT_PILE_CARD := Vector2(26.0, 33.0)
 const SEAT_PILE_STEP := 13.0                   # 每张错开 13px
 const SEAT_PILE_COUNT := 4
-const SEAT_BADGE_FROM_RIGHT := 36.0            # 徽章右上角距卡右边
-const SEAT_BADGE_TOP := 8.0
-const SEAT_BADGE_SIZE := 20.0
-const SEAT_BADGE_STEP := 24.0                  # 每个徽章下移一档
-const SEAT_BADGE_FONT := 12
+# §3.6：徽章从「20px 实心圆 + 白色 emoji」改成「无底单字」——
+# emoji 是彩色位图字形，add_theme_color_override 对它无效（颜色不由我们控制、跨平台还会变形）；
+# 而满饱和实心圆比卡内任何元素（名字 13 / 手牌数 11 / 牌背 26×33）都重。
+const SEAT_BADGE_FROM_RIGHT := 8.0             # 徽章框右沿距卡右边
+const SEAT_BADGE_TOP := 6.0
+const SEAT_BADGE_SIZE := 12.0                  # 单字框宽（10 号字足够，右对齐）
+const SEAT_BADGE_STEP := 16.0                  # 每个徽章下移一档
+const SEAT_BADGE_FONT := 10
 const SEAT_ACTIVE_DOT := Vector2(202.0, 78.0)  # 右下角「轮到它」小实心圆
 const SEAT_ACTIVE_DOT_R := 5.0
 
@@ -409,7 +412,8 @@ static func seat_metrics(r: Rect2) -> Dictionary:
 		"pile_card": SEAT_PILE_CARD * s,
 		"pile_step": SEAT_PILE_STEP * s,
 		"badge_size": SEAT_BADGE_SIZE * s,
-		"badge_x": r.end.x - SEAT_BADGE_FROM_RIGHT * s,
+		# 单字右对齐：框左沿 = 卡右 − (右内缩 + 框宽)，框右沿 = 卡右 − 右内缩
+		"badge_x": r.end.x - (SEAT_BADGE_FROM_RIGHT + SEAT_BADGE_SIZE) * s,
 		"badge_y0": r.position.y + SEAT_BADGE_TOP * s,
 		"badge_step": SEAT_BADGE_STEP * s,
 		"badge_font": maxi(8, int(round(SEAT_BADGE_FONT * s))),

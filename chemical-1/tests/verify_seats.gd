@@ -320,31 +320,44 @@ func _test_badges() -> void:
 		return
 	var seat: int = scene.ui_seats.seat_of(0)
 	var p = gm.get_players()[seat]
-	# 冷却 ❄
+	# §3.6：徽章不再是「20px 实心圆 + 白色 emoji」，而是无底彩色单字
+	var b0 = scene.ui_seats.cards[0].get_node_or_null("SeatBadge0")
+	_check(b0 is Label, "徽章是 Label（§3.6 去掉实心圆底，实际 %s）"
+		% (b0.get_class() if b0 != null else "无"))
+	if b0 is Label:
+		_check(b0.text == "冷", "徽章文案是单字「冷」（实际 %s）" % b0.text)
+		_check(not b0.has_theme_stylebox_override("panel"),
+			"徽章没有底色 StyleBox（不再是一块实心圆）")
+		_check(b0.get_theme_font_size("font_size") == 10,
+			"徽章字号 10（实际 %d）" % b0.get_theme_font_size("font_size"))
+		_check(b0.horizontal_alignment == HORIZONTAL_ALIGNMENT_RIGHT, "徽章右对齐（贴卡右边）")
+	_check(scene.ui_seats.cards[0].get_node_or_null("SeatBadgeLabel0") == null,
+		"旧的子 Label（SeatBadgeLabel0）已退休")
+	# 冷却「冷」
 	p.clan_bomb_cooling = true
 	scene.call("_update_seats")
-	_check(scene.ui_seats.cards[0].get_node("SeatBadge0").visible, "族炸冷却：❄ 徽章亮起")
+	_check(scene.ui_seats.cards[0].get_node("SeatBadge0").visible, "族炸冷却：「冷」徽章亮起")
 	p.clan_bomb_cooling = false
-	# 已过 ⏸
+	# 已过「过」
 	p.has_passed = true
 	scene.call("_update_seats")
-	_check(scene.ui_seats.cards[0].get_node("SeatBadge1").visible, "已过牌：⏸ 徽章亮起")
+	_check(scene.ui_seats.cards[0].get_node("SeatBadge1").visible, "已过牌：「过」徽章亮起")
 	p.has_passed = false
 	scene.call("_update_seats")
 	_check(not scene.ui_seats.cards[0].get_node("SeatBadge1").visible, "过牌状态复位：徽章熄灭")
-	# 接炸中 ⚠：只标族炸主人
+	# 接炸中「炸」：只标族炸主人
 	gm.clan_bomb_chain_active = true
 	gm.clan_bomb_owner = seat
 	scene.call("_update_seats")
 	_check(scene.ui_seats.cards[0].get_node("SeatBadge2").visible,
-		"接炸中：族炸主人的 ⚠ 徽章亮起")
+		"接炸中：族炸主人的「炸」徽章亮起")
 	if scene.ui_seats.card_count() > 1:
 		_check(not scene.ui_seats.cards[1].get_node("SeatBadge2").visible,
-			"接炸中：其他座位不亮 ⚠（链激活时全标等于没信息）")
+			"接炸中：其他座位不亮「炸」（链激活时全标等于没信息）")
 	gm.clan_bomb_chain_active = false
 	gm.clan_bomb_owner = -1
 	scene.call("_update_seats")
-	_check(not scene.ui_seats.cards[0].get_node("SeatBadge2").visible, "接炸链结束：⚠ 熄灭")
+	_check(not scene.ui_seats.cards[0].get_node("SeatBadge2").visible, "接炸链结束：「炸」熄灭")
 
 
 # ---------------- 8. 退休的两块文字 ----------------

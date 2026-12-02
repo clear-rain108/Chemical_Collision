@@ -28,7 +28,7 @@ func _init(ui) -> void:
 #       table_frame / deck_pile（§1 桌面底板 + 牌库堆）
 #       discard_chip（§3.2 弃牌计数 chip）
 #       seat_card / seat_card_active / seat_avatar / seat_avatar_active /
-#       seat_card_back / seat_badge_* / seat_active_dot（M3 §2 席位卡）
+#       seat_card_back / seat_active_dot（M3 §2 席位卡）
 #       mode_strip（§11 模式 / 补充规则窄条）
 #       toast_warning / toast_info
 #
@@ -125,15 +125,8 @@ func _build_style(kind: String) -> StyleBoxFlat:
 		"seat_card_back":
 			# 席位卡里的一小摞牌背：与牌库堆同色系，但描边细一档（尺寸只有 26×33）
 			_style_base(sb, Color(0.173, 0.243, 0.314, 1.0), Color(0.4, 0.55, 0.7, 1.0), _ui.BORDER_W, 4, false)
-		"seat_badge_cooling":
-			# 冷却中（族炸冷却）—— 与「警告」同色系
-			_style_base(sb, Color(0.902, 0.494, 0.133, 1.0), Color(0, 0, 0, 0), 0, 999, false)
-		"seat_badge_passed":
-			# 本回合已过牌
-			_style_base(sb, Color(0.498, 0.549, 0.553, 1.0), Color(0, 0, 0, 0), 0, 999, false)
-		"seat_badge_chain":
-			# 接炸中（族炸接炸链的主人）
-			_style_base(sb, Color(0.753, 0.224, 0.169, 1.0), Color(0, 0, 0, 0), 0, 999, false)
+		# §3.6：原 seat_badge_cooling / seat_badge_passed / seat_badge_chain
+		# 三个「满饱和实心圆」样式已删除 —— 徽章改成无底彩色单字（字色见 Seats.BADGE_COLORS）
 		"seat_active_dot":
 			# 卡右下角的「轮到它」小实心圆（半径同样在 Seats.gd 里按几何设）
 			_style_base(sb, SEAT_ACTIVE_GREEN, Color(0, 0, 0, 0), 0, 999, false)

@@ -1,7 +1,7 @@
 # ============================================================
 # scripts/ui/Seats.gd
 # 席位卡（§2）：每个对手一张卡 —— 头像 / 名字 / 手牌数 / 一小摞牌背 /
-# 状态徽章（冷却 ❄ · 已过 ⏸ · 接炸中 ⚠）/ 当前行动者的绿描边。
+# 状态徽章（冷却「冷」· 已过「过」· 接炸中「炸」）/ 当前行动者的绿描边。
 #
 # 为什么单独立一个模块：以前这些信息是 `TableArea._format_player_status()` 拼出来的
 # 两行纯文字（「● 玩家 1 ←→ ● 人机 1(人机) → …」+「手牌: 人机 1: 8张 | …」），
@@ -24,8 +24,14 @@ extends RefCounted
 const LayoutScript = preload("res://scripts/ui/Layout.gd")
 
 const BADGE_MAX := 3                     # 徽章列最多三个（冷却 / 已过 / 接炸中）
-const BADGE_KINDS := ["seat_badge_cooling", "seat_badge_passed", "seat_badge_chain"]
-const BADGE_TEXTS := ["❄", "⏸", "⚠"]
+# §3.6：符号 → 单字。emoji 是彩色位图字形（font_color 覆盖不了、跨平台会变形），
+# 而「炸」比 ⚠ 直白（「接炸中」不是警告）；无底 → 不再是一块 20px 实心圆。
+const BADGE_TEXTS := ["冷", "过", "炸"]
+const BADGE_COLORS := [
+	Color(0.902, 0.494, 0.133, 1.0),   # 冷：#E67E22（族炸冷却中）
+	Color(0.498, 0.549, 0.553, 1.0),   # 过：#7F8C8D（本回合已过牌）
+	Color(0.753, 0.224, 0.169, 1.0),   # 炸：#C0392B（接炸中的族炸主人）
+]
 
 var _ui = null
 var node: Control = null                 # 席位层（GamePage 的直接子节点）
@@ -223,29 +229,22 @@ func _build_card(r: Rect2) -> Panel:
 		back.size = pile_card
 		card.add_child(back)
 
-	# 徽章列（最多三个，默认隐藏，刷新时按状态亮）
+	# 徽章列（最多三个，默认隐藏，刷新时按状态亮）—— §3.6：单个 Label，没有圆底
 	var bs: float = m["badge_size"]
 	for k in range(BADGE_MAX):
-		var badge := Panel.new()
+		var badge := Label.new()
 		badge.name = "SeatBadge%d" % k
+		badge.text = BADGE_TEXTS[k]
 		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		badge.add_theme_stylebox_override("panel", _ui._panel_style_template(BADGE_KINDS[k]))
+		badge.add_theme_font_size_override("font_size", int(m["badge_font"]))
+		badge.add_theme_color_override("font_color", BADGE_COLORS[k])
+		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		badge.position = Vector2(float(m["badge_x"]), float(m["badge_y0"])
 			+ float(m["badge_step"]) * float(k)) - card.position
 		badge.size = Vector2(bs, bs)
 		badge.visible = false
 		card.add_child(badge)
-		var bl := Label.new()
-		bl.name = "SeatBadgeLabel%d" % k
-		bl.text = BADGE_TEXTS[k]
-		bl.add_theme_font_size_override("font_size", int(m["badge_font"]))
-		bl.add_theme_color_override("font_color", Color(1, 1, 1, 1))
-		bl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		bl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		bl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		bl.position = Vector2.ZERO
-		bl.size = Vector2(bs, bs)
-		badge.add_child(bl)
 
 	# 「轮到它」小实心圆（右下角）
 	var dot_r: float = m["dot_r"]

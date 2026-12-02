@@ -206,7 +206,7 @@ chip 不吃点击 / 不叠牌库堆 / 不叠出牌槽。
 | a | 席位卡横排，不像围着桌子坐 | `seat_rects()` 把三张卡放在 y=82 同一条直线上；四条边只有三条有「人」（玩家自己在下方手牌带），卡也是直角，没有朝向 | 新增 `Layout.seat_poses()`（**`seat_rects()` 返回值语义不动**）+ `SEAT_ARC_LIFT` / `SEAT_TILT_DEG`；`Seats._build_card` 读 pose、`pivot_offset = size*0.5` | ⬜ |
 | b | 方向环不动，看不出往哪边走 | `DirectionRing` 只有 `refresh()`（方向变了才 `queue_redraw()`），没有任何逐帧钩子 → 静止 | `DirectionRing.tick(delta)` + `Layout.ring_dash_spans(..., phase_deg)`；`GameUI._process` 在环可见时调用 | ⬜ |
 | c | 上一手不在环中间 | 环是按「避抽屉 312 / 避操作列 890 / 避席位带 186 / 避提示条 426」反推的**整桌环**（330..866 × 190..374），与出牌行（320..814 × 313..403，中心 (567,358)）毫无几何关系 → 偏左 31、偏下 76 | `RING_CENTER (598,282) → (567,369.5)`、`RING_RX 268 → 243`、`RING_RY 92 → 52.5`；环 = **324..810 × 317..422** | ⬜ |
-| d | 席位卡右上角的 ❄ / ⏸ / ⚠ 突兀 | 3 个 20px **满饱和实心圆**，视觉重量超过卡内一切（名字 13 / 手牌数 11 / 牌背 26×33）；且 ❄⏸⚠ 是彩色 emoji 字形，`add_theme_color_override` 对它无效 → 颜色不由我们控制、跨平台还会变形 | 20px 圆底 → **无底 10px 彩色单字「冷 / 过 / 炸」**（橙 / 灰 / 红），`step 24 → 16`；`SeatBadge0..2` 从 Panel 换成 Label（**节点名不变**，`verify_seats` 现有 7 条 `.visible` 断言一行不用改） | ⬜ |
+| d | 席位卡右上角的 ❄ / ⏸ / ⚠ 突兀 | 3 个 20px **满饱和实心圆**，视觉重量超过卡内一切（名字 13 / 手牌数 11 / 牌背 26×33）；且 ❄⏸⚠ 是彩色 emoji 字形，`add_theme_color_override` 对它无效 → 颜色不由我们控制、跨平台还会变形 | 20px 圆底 → **无底 10px 彩色单字「冷 / 过 / 炸」**（橙 / 灰 / 红），`step 24 → 16`；`SeatBadge0..2` 从 Panel 换成 Label（**节点名不变**，`verify_seats` 现有 7 条 `.visible` 断言一行不用改） | ✅ |
 
 **三条不变量（四项都不许破）**：
 
@@ -255,7 +255,7 @@ seat_poses(n) → [{rect, rot_deg}]   # 新接口；seat_rects(n) 的返回值�
 - 副作用：整桌环的「围桌」感减弱 → 由 a 的弧形席位 + b 的流动光点补；
 - 测试：`verify_direction_ring` 几何段 4~6 条改值；`verify_layout` / `verify_table_area` 定向复验。
 
-**d. 指示精简（席位卡徽章）**
+**d. 指示精简（席位卡徽章）—— ✅ 已落地（2026-12-02）**
 
 ```
 SEAT_BADGE_SIZE 20 → 12      # 改为「字框」宽
@@ -270,7 +270,17 @@ BADGE_TEXTS ["❄","⏸","⚠"] → ["冷","过","炸"]      # 与 BADGE_COLORS 
 - `UITheme` 删 3 个 `seat_badge_*` kind（唯一引用点就在 `Seats._build_card`），改由 `Seats.BADGE_COLORS` 提供字色；
 - 徽章节点由 `Panel`（带 StyleBox 圆底）+ 子 `Label` → **单个 `Label`**，节点名仍是 `SeatBadge0/1/2`，右对齐；
 - **本次不动**状态栏的 `牌权：玩家 1 ❄⏸`（深色底上的小符号观感不同），记为「emoji 口径统一」待办；
-- 测试：`verify_seats._test_badges` 现有 7 条 `.visible` 断言全部保留，新增「是 Label / 无 StyleBox / 字号 10」3 条。
+- 测试：`verify_seats` 现有 7 条 `.visible` 断言全部保留，新增 6 条（是 Label / 文案「冷」/ 无 StyleBox /
+  字号 10 / 右对齐 / 旧 `SeatBadgeLabel0` 已退休）；本套 **76 → 84 条**。
+
+**实装值**：
+
+```
+SEAT_BADGE_FROM_RIGHT = 8.0   SEAT_BADGE_TOP = 6.0
+SEAT_BADGE_SIZE = 12.0        SEAT_BADGE_STEP = 16.0   SEAT_BADGE_FONT = 10
+SeatBadge0..2 = Label（右对齐 / 字色 BADGE_COLORS / 无 StyleBox），节点名不变
+UITheme：删 seat_badge_cooling / passed / chain 三个 kind（原地留一行注释说明去处）
+```
 
 **执行顺序**：d（最小、先定调）→ c（几何重排）→ b（动画）→ a（席位 pose，测试面最大）→ 文档收尾 + 全量 62 套。
 
@@ -336,4 +346,6 @@ BADGE_TEXTS ["❄","⏸","⚠"] → ["冷","过","炸"]      # 与 BADGE_COLORS 
 | 2026-12-01 | 本文建立：把旧稿 `M3_待改清单_Cline.md` 与实际实现对齐，列出 8 条修订 + 5 项剩余工作 |
 | 2026-12-01 | §3.4 落地：`Layout.mode_strip_rect()` (824,186) 312×52 + `TableArea._build/_update_mode_strip()` +<br>`UITheme` kind `mode_strip`；标准局零噪音、教程局隐藏（与 TutorialLabel 同源条件）；<br>`verify_mode_strip` 45 条 + `band_violations` 新增 6 条；全量 **62 套绿** |
 | 2026-12-01 | §3.1 落地：`table_frame()` (324,290) 548×136 → **(16,68) 1120×398**（底沿 466 与手牌小标题 / 抽屉 / 提示条同线）；<br>新增 `ui/TableInner.gd`（内层虚线 + 8 等分网格）/ `Layout.table_inner()` / `table_grid_x()` / `table_content_rect()`；<br>`band_violations` 语义翻成「底板包住四邻」；`Level0Overlay` 第 2 步改框内容区；<br>`verify_layout` 93 / `verify_table_area` 93 / `verify_seats` 76 / `verify_tutorial_layout` 100 条全绿；全量 **62/62** |
+| 2026-12-02 | §3.2 落地：中央区「上一手」完整版（18 号牌型大字 + 72×90 小卡行 + 10 号副标题 + 弃牌 chip），<br>内容行 **287..426**（26 + 90 + 23，零缝）；`discard_count` 按红线例外进引擎（不进 `state_hash`、只进快照）；<br>`verify_table_area` 93 / `verify_layout` 93 / `verify_seats` 76 / `verify_vote_ui` 47 条全绿；全量 **62/62** |
+| 2026-12-02 | §3.6-d 落地：席位卡徽章 **20×20 实心圆 + ❄⏸⚠ → 无底 10 号单字「冷 / 过 / 炸」**（橙 / 灰 / 红）；<br>`SEAT_BADGE_*` 收成 8 / 6 / 12 / 16 / 10；`SeatBadge0..2` 由 Panel 换成 Label（节点名不变）；<br>`UITheme` 删 `seat_badge_cooling / passed / chain`；`verify_seats` **76 → 84 条**；全量 **62/62** |
 
