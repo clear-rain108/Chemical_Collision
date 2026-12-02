@@ -1916,6 +1916,11 @@ func _process(delta: float) -> void:
 	# 联机（Step 3，D8）：先 poll 会话（收包 + 超时），主机再按节流推进 AI 座位。
 	# 单机时 net_session == null，这一行直接返回，等于不存在。
 	_update_net(delta)
+	# §3.6-b：方向环的流动相位。只在「游戏页可见 + 环可见」时推进 ——
+	# 教程期环本来就让位（visible=false），其它页面 game_page 不可见，两种都是零开销。
+	if game_page != null and game_page.visible and ui_ring != null \
+			and ui_ring.node != null and is_instance_valid(ui_ring.node) and ui_ring.node.visible:
+		ui_ring.tick(delta)
 	# 拖拽优先：拖拽期间不跑悬停状态机（否则牌会随鼠标反复抬起/落下抖动）
 	_update_hand_drag()
 	if _drag_active:

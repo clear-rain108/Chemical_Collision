@@ -8,7 +8,8 @@
 #   3) 箭头：顺时针时右极点朝下、左极点朝上；逆时针整支反转
 #   4) 节点：DirectionRing 是 GamePage 的子节点、不吃点击、树序在牌桌框之上 / ContentLayer 之下
 #   5) 方向反转（方向反转牌）后：环 ↔ 状态栏文字同源同步变色
-#   6) 教程文本占用同一块区域时环让位（不叠字）
+#   6) 流动（§3.6-b）：tick 相位推进 / 360° 回绕 / 逆时针反向 / 隐藏时不推进 / 相位真的进了虚线
+#   7) 教程文本占用同一块区域时环让位（不叠字）
 #
 # 运行：godot --headless --path . -s tests/verify_direction_ring.gd
 # ============================================================
@@ -47,6 +48,7 @@ func _run():
 	_test_arrows()
 	_test_node()
 	await _test_direction_flip()
+	_test_flow()
 	_test_tutorial_yield()
 
 	if fails == 0:
@@ -220,7 +222,49 @@ func _test_direction_flip() -> void:
 	scene.call("_update_status_bar")
 
 
-# ---------------- 6. 教程期间让位 ----------------
+# ---------------- 6. 流动（§3.6-b） ----------------
+func _test_flow() -> void:
+	var ring = scene.ui_ring
+	# 相位推进：顺时针 55°/s → tick(0.5) = 27.5°
+	ring.set_phase_deg(0.0)
+	ring.tick(0.5)
+	_check(_approx(ring.phase_deg(), 27.5, 0.5),
+		"顺时针：tick(0.5) 相位前进 27.5°（实际 %.1f）" % ring.phase_deg())
+	# 回绕：一直加也只落在 [0,360)
+	ring.tick(100.0)
+	var p: float = ring.phase_deg()
+	_check(p >= 0.0 and p < 360.0, "相位始终回绕在 [0,360)（%.1f）" % p)
+	# 逆时针：相位反向（用环形差量判，避开 0° 回绕）
+	scene.game_manager.direction_clockwise = false
+	scene.call("_update_direction_ring")
+	_check(not ring.is_clockwise(), "逆时针：环已按逆时针画")
+	ring.set_phase_deg(180.0)
+	ring.tick(0.5)
+	var back: float = fposmod(180.0 - ring.phase_deg(), 360.0)
+	_check(_approx(back, 27.5, 0.5), "逆时针：tick(0.5) 相位后退 27.5°（实际 %.1f）" % back)
+	scene.game_manager.direction_clockwise = true
+	scene.call("_update_direction_ring")
+	# 环隐藏（教程期 / 非游戏页）：不推进、不重画
+	ring.node.visible = false
+	var before: float = ring.phase_deg()
+	ring.tick(1.0)
+	_check(_approx(ring.phase_deg(), before), "环隐藏时 tick 不推进（%.1f 保持不变）" % before)
+	ring.node.visible = true
+	# 相位真的进了虚线：起点角度 = 相位，段数不变
+	var shifted: Array = LayoutScript.ring_dash_spans(56, 0.55, 90.0)
+	_check(shifted.size() == 56, "带相位的虚线仍是 56 段（实际 %d）" % shifted.size())
+	_check(_approx(float(shifted[0].x), 90.0, 0.01),
+		"相位 90° → 第一段从 90° 起笔（实际 %.1f）" % float(shifted[0].x))
+	_check(not _approx(float(shifted[0].x),
+			float(LayoutScript.ring_dash_spans(56)[0].x)),
+		"相位改变虚线起点（phase 0 vs 90）")
+	_check(LayoutScript.ring_dash_spans(56) == LayoutScript.ring_dash_spans(56, 0.55, 0.0),
+		"默认参数 = phase 0（旧断言不受影响）")
+	# 光点数量固定（绘制里不随帧增删）
+	_check(ring.dot_count() == 10, "流动光点 10 个（实际 %d）" % ring.dot_count())
+
+
+# ---------------- 7. 教程期间让位 ----------------
 func _test_tutorial_yield() -> void:
 	var tut: Label = scene.tutorial_label
 	var node: Control = scene.ui_ring.node

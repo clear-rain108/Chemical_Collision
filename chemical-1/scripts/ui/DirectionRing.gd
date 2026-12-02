@@ -1,10 +1,14 @@
 # ============================================================
 # scripts/ui/DirectionRing.gd
-# 出牌方向环（§7）：牌桌外圈的椭圆虚线 + 两个箭头，逆时针时整环变橙。
+# 出牌方向环（§7）：框住「上一手」的椭圆虚线 + 两个箭头，逆时针时整环变橙。
 #
 # 为什么单独立一个模块：环是纯绘制（一个 Control + draw 信号），不参与交互、
-# 不吃点击、不持有任何状态 —— 方向的唯一真源仍是
+# 不吃点击、不持有任何游戏状态 —— 方向的唯一真源仍是
 # game_manager.direction_clockwise（方向反转牌会翻它），这里每次刷新只读一次。
+#
+# §3.6-b 起它会**流动**：相位角随 tick(delta) 推进，虚线整体旋转 + 头点拖一串渐隐光点，
+# 顺时针往右走、逆时针往左走 —— 「往哪边走」不再只靠颜色和状态栏那行字。
+# 相位只是个渲染量（不写快照、不进 state_hash），方向变了它是跟着 tick 的符号反过来。
 # 几何全部来自 Layout.ring_*（M4 起所有 _draw 类装饰都独立成模块，
 # TableArea 不再既管牌桌框又管绘制）。
 # ============================================================
@@ -19,9 +23,18 @@ const RING_COLOR_CCW := Color(0.91, 0.55, 0.16, 0.95)  # 逆时针：橙（与�
 const RING_ARROW_ANGLES := [0.0, 180.0]                # 右极点 / 左极点
 const RING_ARC_STEP_DEG := 3.0           # 椭圆弧的折线步长
 
+# ---- 流动（§3.6-b）----
+const RING_FLOW_DEG_PER_SEC := 55.0      # 相位角速度：一圈 ≈ 6.5s（够慢才看得清方向）
+const RING_DOT_COUNT := 10               # 沿环流动的光点数（含头点）
+const RING_DOT_R := 3.5                  # 头点半径（尾迹按索引递减）
+const RING_DOT_FADE := 0.72              # 尾巴每格亮度衰减系数
+const RING_TAIL_STEP_DEG := 7.0          # 相邻光点的角度间隔（10 个点跨 63°）
+const RING_ARROW_PULSE := 0.25           # 箭头亮度呼吸幅度（0.75 .. 1.0）
+
 var _ui = null
 var node: Control = null
 var _clockwise: bool = true
+var _phase: float = 0.0                  # 流动相位（度，始终 0..360；纯渲染量）
 var _sig: String = ""                    # 上次画的方向（同向不重画）
 
 
@@ -72,6 +85,32 @@ func refresh() -> void:
 	node.queue_redraw()
 
 
+# 逐帧推进（§3.6-b）：由 GameUI._process 在「游戏页可见 + 环可见」时调用。
+# 相位符号跟着方向走 —— 顺时针加、逆时针减，与状态栏那一行字同源；
+# 环隐藏（教程期占用同一块区域 / 非游戏页）时直接返回：不推进、不重画，零开销。
+func tick(delta: float) -> void:
+	if node == null or not is_instance_valid(node) or not node.visible:
+		return
+	var dir: float = 1.0 if _clockwise else -1.0
+	_phase = fposmod(_phase + delta * RING_FLOW_DEG_PER_SEC * dir, 360.0)
+	node.queue_redraw()
+
+
+# 测试用：当前相位（0..360）
+func phase_deg() -> float:
+	return _phase
+
+
+# 测试用：流动光点数（绘制里不随帧增删）
+func dot_count() -> int:
+	return RING_DOT_COUNT
+
+
+# 测试用：把相位摆到指定角度（不重画，便于断言与截图）
+func set_phase_deg(deg: float) -> void:
+	_phase = fposmod(deg, 360.0)
+
+
 # 状态栏那行字与环同源，绝不各写一份（改口径只改这里）
 func status_text(gm) -> String:
 	return "出牌方向 · 顺时针 →" if _direction_of(gm) else "出牌方向 · 逆时针 ←"
@@ -98,14 +137,27 @@ func _on_draw() -> void:
 		return
 	var col: Color = RING_COLOR_CW if _clockwise else RING_COLOR_CCW
 	var origin: Vector2 = node.position
-	for span in LayoutScript.ring_dash_spans(RING_DASH_COUNT):
+	var dir: float = 1.0 if _clockwise else -1.0
+	# 虚线整体按相位旋转 —— 相位一动，整圈虚线就在往前爬
+	for span in LayoutScript.ring_dash_spans(RING_DASH_COUNT, 0.55, _phase):
 		_draw_arc(origin, span.x, span.y, col)
+	# 流动光点（§3.6-b）：头点在相位处，尾迹落在「行进方向的反面」，逐格变暗变小。
+	# 有这一串点，「往哪边走」不用读状态栏那一行字。
+	var head: float = _phase * dir
+	for k in range(RING_DOT_COUNT):
+		var deg: float = head - dir * RING_TAIL_STEP_DEG * float(k)
+		var fade: float = pow(RING_DOT_FADE, float(k))
+		var r: float = RING_DOT_R * (1.0 - 0.6 * float(k) / float(maxi(1, RING_DOT_COUNT - 1)))
+		node.draw_circle(LayoutScript.ring_point(deg) - origin, r,
+			Color(col.r, col.g, col.b, col.a * fade))
+	# 箭头亮度呼吸（每 3.25s 一轮）：让「方向」这一层的注意力略高于虚线
+	var pulse: float = (1.0 - RING_ARROW_PULSE) + RING_ARROW_PULSE * sin(deg_to_rad(_phase * 2.0))
 	for deg in RING_ARROW_ANGLES:
 		var tri: PackedVector2Array = LayoutScript.ring_arrow(float(deg), _clockwise)
 		var local := PackedVector2Array()
 		for v in tri:
 			local.append(v - origin)
-		node.draw_colored_polygon(local, col)
+		node.draw_colored_polygon(local, Color(col.r, col.g, col.b, col.a * pulse))
 
 
 # 椭圆弧用折线近似（CanvasItem 只有圆形的 draw_arc）

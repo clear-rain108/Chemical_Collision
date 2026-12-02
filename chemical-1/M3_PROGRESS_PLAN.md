@@ -204,7 +204,7 @@ chip 不吃点击 / 不叠牌库堆 / 不叠出牌槽。
 | # | 反馈 | 诊断（代码层面） | 落点 | 状态 |
 |---|---|---|---|---|
 | a | 席位卡横排，不像围着桌子坐 | `seat_rects()` 把三张卡放在 y=82 同一条直线上；四条边只有三条有「人」（玩家自己在下方手牌带），卡也是直角，没有朝向 | 新增 `Layout.seat_poses()`（**`seat_rects()` 返回值语义不动**）+ `SEAT_ARC_LIFT` / `SEAT_TILT_DEG`；`Seats._build_card` 读 pose、`pivot_offset = size*0.5` | ⬜ |
-| b | 方向环不动，看不出往哪边走 | `DirectionRing` 只有 `refresh()`（方向变了才 `queue_redraw()`），没有任何逐帧钩子 → 静止 | `DirectionRing.tick(delta)` + `Layout.ring_dash_spans(..., phase_deg)`；`GameUI._process` 在环可见时调用 | ⬜ |
+| b | 方向环不动，看不出往哪边走 | `DirectionRing` 只有 `refresh()`（方向变了才 `queue_redraw()`），没有任何逐帧钩子 → 静止 | `DirectionRing.tick(delta)` + `Layout.ring_dash_spans(..., phase_deg)`；`GameUI._process` 在环可见时调用 | ✅ |
 | c | 上一手不在环中间 | 环是按「避抽屉 312 / 避操作列 890 / 避席位带 186 / 避提示条 426」反推的**整桌环**（330..866 × 190..374），与出牌行（320..814 × 313..403，中心 (567,358)）毫无几何关系 → 偏左 31、偏下 76 | `RING_CENTER (598,282) → (567,369.5)`、`RING_RX 268 → 243`、`RING_RY 92 → 52.5`；环 = **324..810 × 317..422** | ✅ |
 | d | 席位卡右上角的 ❄ / ⏸ / ⚠ 突兀 | 3 个 20px **满饱和实心圆**，视觉重量超过卡内一切（名字 13 / 手牌数 11 / 牌背 26×33）；且 ❄⏸⚠ 是彩色 emoji 字形，`add_theme_color_override` 对它无效 → 颜色不由我们控制、跨平台还会变形 | 20px 圆底 → **无底 10px 彩色单字「冷 / 过 / 炸」**（橙 / 灰 / 红），`step 24 → 16`；`SeatBadge0..2` 从 Panel 换成 Label（**节点名不变**，`verify_seats` 现有 7 条 `.visible` 断言一行不用改） | ✅ |
 
@@ -231,13 +231,25 @@ seat_poses(n) → [{rect, rot_deg}]   # 新接口；seat_rects(n) 的返回值�
 - 验收：3 人局三张卡呈浅弧、两侧微微内倾；5~7 人局第二行不越 186（既有约束不变）；
 - 测试：`verify_seats` 新增 pose / pivot / rotation 5 条 + `y 82 → 78` 两条改值；`verify_layout` 用 AABB（`rotated_aabb()`）判「在带内」。
 
-**b. 流动**
+**b. 流动 —— ✅ 已落地（2026-12-02）**
 
 - `Layout.ring_dash_spans(count, ratio, phase_deg = 0.0)`：相位只加在 `a0` 上（默认 0 → 旧断言不破）；
 - `DirectionRing.tick(delta)`：`_phase += delta * 55.0 * (cw ? +1 : −1)`（一圈 ≈ 6.5s）→ 重画 56 段虚线 + 10 个渐隐光点（主点 r 3.5、尾巴递减）+ 箭头亮度 `0.75 + 0.25·sin(_phase)`；
 - `GameUI._process`：`if ui_ring.node != null and ui_ring.node.visible: ui_ring.tick(delta)` —— 教程期环本就 `visible=false`，自动不 tick；
 - 逆时针 = 相位反向 + 橙色 → 方向一眼可辨；`direction_clockwise` 仍是唯一真源；
 - 测试：`verify_direction_ring` 新增 tick 推进 / 回绕 / ccw 反向 / 隐藏不 tick 4~6 条；`verify_ui_perf` 帧预算复验（每帧多约 200 个图元）。
+
+**实装值**：
+
+```
+DirectionRing.RING_FLOW_DEG_PER_SEC = 55.0   RING_DOT_COUNT = 10   RING_DOT_R = 3.5
+            RING_DOT_FADE = 0.72             RING_TAIL_STEP_DEG = 7.0
+            RING_ARROW_PULSE = 0.25          # 箭头亮度 0.75 .. 1.0 呼吸
+tick(delta)：_phase = fposmod(_phase + delta × 55 × (cw ? +1 : −1), 360)
+_on_draw：56 段虚线（带相位）+ 10 个渐隐光点（头 r 3.5 → 尾 r 1.4）+ 箭头按相位呼吸
+GameUI._process：game_page.visible ∧ node.visible → ui_ring.tick(delta)
+verify_direction_ring：45 → 55 条（新增 10 条流动断言）
+```
 
 **c. 居中（把「整桌环」改成「上一手取景环」）—— ✅ 已落地（2026-12-02）**
 
@@ -360,4 +372,5 @@ UITheme：删 seat_badge_cooling / passed / chain 三个 kind（原地留一行�
 | 2026-12-02 | §3.2 落地：中央区「上一手」完整版（18 号牌型大字 + 72×90 小卡行 + 10 号副标题 + 弃牌 chip），<br>内容行 **287..426**（26 + 90 + 23，零缝）；`discard_count` 按红线例外进引擎（不进 `state_hash`、只进快照）；<br>`verify_table_area` 93 / `verify_layout` 93 / `verify_seats` 76 / `verify_vote_ui` 47 条全绿；全量 **62/62** |
 | 2026-12-02 | §3.6-d 落地：席位卡徽章 **20×20 实心圆 + ❄⏸⚠ → 无底 10 号单字「冷 / 过 / 炸」**（橙 / 灰 / 红）；<br>`SEAT_BADGE_*` 收成 8 / 6 / 12 / 16 / 10；`SeatBadge0..2` 由 Panel 换成 Label（节点名不变）；<br>`UITheme` 删 `seat_badge_cooling / passed / chain`；`verify_seats` **76 → 84 条**；全量 **62/62** |
 | 2026-12-02 | §3.6-c 落地：方向环从整桌环 **330..866 × 190..374 → 取景环 324..810 × 317..422**（中心 (567,369.5)、rx 243 / ry 52.5）；<br>`RING_LEFT_GAP / RING_RIGHT_GAP` → `RING_SLOT_INSET = 4`；`band_violations` 三条改写（环 = 出牌行 ∪ 副标题内缩 4）；<br>`verify_direction_ring` **40 → 45 条**；全量 **62/62** |
+| 2026-12-02 | §3.6-b 落地：方向环**会流动** —— `tick(delta)` 相位 55°/s（一圈 ≈6.5s，逆时针反向）+ 10 个渐隐光点 + 箭头亮度呼吸；<br>`Layout.ring_dash_spans()` 新增 `phase_deg`（默认 0，旧断言不动）；`GameUI._process` 仅在「游戏页 + 环」可见时调用；<br>`verify_direction_ring` **45 → 55 条**；全量 **62/62** |
 

@@ -320,15 +320,19 @@ static func ring_arrow(deg: float, clockwise: bool) -> PackedVector2Array:
 	return PackedVector2Array([tip, back + n * RING_ARROW_HALF_W, back - n * RING_ARROW_HALF_W])
 
 
-# 虚线：把整圈切成 count 段，返回每段「落笔」的起止角度（其余留空）
-static func ring_dash_spans(count: int, ratio: float = 0.55) -> Array:
+# 虚线：把整圈切成 count 段，返回每段「落笔」的起止角度（其余留空）。
+# phase_deg（§3.6-b）：整体旋转相位，让虚线看起来在沿环流动 —— 默认 0，
+# 旧的「phase=0」断言一字不用改；跨 0° 的那一段 a1 会 > 360，画的时候
+# ring_point() 对任意角度都成立（cos/sin 周期），不需要额外归一。
+static func ring_dash_spans(count: int, ratio: float = 0.55, phase_deg: float = 0.0) -> Array:
 	var out: Array = []
 	if count <= 0:
 		return out
 	var step: float = 360.0 / float(count)
 	var span: float = step * clampf(ratio, 0.05, 0.95)
+	var shift: float = fposmod(phase_deg, 360.0)
 	for i in range(count):
-		var a0 := step * float(i)
+		var a0 := fposmod(step * float(i) + shift, 360.0)
 		out.append(Vector2(a0, a0 + span))
 	return out
 
