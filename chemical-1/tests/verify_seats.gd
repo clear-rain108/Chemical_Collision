@@ -12,7 +12,8 @@
 #   5) 当前行动者：卡描边换绿 + 头像绿圈 + 右下小圆点；换人后跟着换
 #   6) 复用：内容签名没变时一个节点都不重建（AI 每手都走 _refresh_ui）
 #   7) 徽章：冷却 ❄ / 已过 ⏸ / 接炸中 ⚠（只标族炸主人）
-#   8) 退休：InfoLabel 隐藏；「桌面: …」搬进牌桌框标题行（Layout.table_text_rect()）
+#   8) 退休：InfoLabel 隐藏；「桌面: …」搬进牌桌框标题行（Layout.table_text_rect()），
+#      §3.2 起该行是 18 号牌型大字，「桌面」四字小标题（TableTitleLabel）已彻底删除
 #
 # 运行：godot --headless --path . -s tests/verify_seats.gd
 # ============================================================
@@ -351,16 +352,24 @@ func _test_retired_labels() -> void:
 	var info: Label = scene.info_label
 	_check(info != null and not info.visible, "InfoLabel 已隐藏（玩家链改由席位卡承担）")
 	var tbl: Label = scene.table_label
-	_check(tbl != null, "TableLabel 仍在（承担「桌面: …」文案）")
+	_check(tbl != null, "TableLabel 仍在（§3.2 起是 18 号大字「桌面: 族炸」）")
 	if tbl != null:
 		var want: Rect2 = LayoutScript.table_text_rect()
 		_check(_rect(tbl) == want,
-			"「桌面: …」在牌桌框标题行 %s（实际 %s）" % [str(want), str(_rect(tbl))])
-		_check(LayoutScript.table_frame().encloses(_rect(tbl)), "「桌面: …」落在牌桌框内")
+			"桌面大字在内容行 %s（实际 %s）" % [str(want), str(_rect(tbl))])
+		_check(LayoutScript.table_frame().encloses(_rect(tbl)), "桌面大字落在牌桌框内")
 		_check(tbl.text.begins_with("桌面"), "文案仍以「桌面」开头（%s）" % tbl.text)
-	var title: Label = scene.table_title_label
-	_check(title != null and not title.visible,
-		"「桌面」四字小标题已隐藏（文案由 TableLabel 承担，§1 口径）")
+	# §3.2：原「桌面」四字小标题（TableTitleLabel，§1 起就隐藏）正式退休 ——
+	# 它的位置与职责由 18 号大字接管，副标题另占一行。
+	# 用 find_child 而不是读 game_ui.table_title_label：那个字段已经删了，读它会直接脚本报错。
+	_check(scene.find_child("TableTitleLabel", true, false) == null,
+		"「桌面」四字小标题已退休（§3.2，整棵树里不再有这个节点）")
+	var sub: Label = scene.table_sub_label
+	_check(sub != null and sub.visible, "桌面副标题 TableSubLabel 已建且可见（§3.2）")
+	if sub != null:
+		var swant: Rect2 = LayoutScript.table_sub_rect()
+		_check(_rect(sub) == swant,
+			"桌面副标题在小卡行下方 %s（实际 %s）" % [str(swant), str(_rect(sub))])
 	# 席位卡与教程文本带 / 日志抽屉最高形态都不相交（3 人局 = 2 个人机）
 	for r in LayoutScript.seat_rects(2):
 		_check(not r.intersects(LayoutScript.tutorial_band()),

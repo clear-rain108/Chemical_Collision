@@ -1,12 +1,13 @@
 # ============================================================
 # tests/verify_table_area.gd
-# 牌桌区（M1 → §1）回归锁：桌面底板 / 内层虚线 + 网格 / 标题 / 出牌槽 / 牌库堆
+# 牌桌区（M1 → §1 → §3.2）回归锁：桌面底板 / 内层虚线 + 网格 / 大字 + 副标题 /
+# 出牌槽 / 牌库堆 / 弃牌 chip
 #
 #   1) 桌面底板是 GamePage 的第 1 个子节点（背景之后、所有静态文字之前）——
 #      挂错位置就会盖住教程文本或状态栏，纯几何断言查不出来（M0 踩过的坑）
 #   2) 底板铺满牌桌带：托住日志抽屉 / 提示条 / 教程文本带，又不越过手牌带与状态栏
 #   3) 底板内层虚线框比板小一圈、周期表网格 7 条竖线等距（§1 新增）
-#   4) 板内四块（标题 / 出牌槽 / 牌库堆 / 内层虚线框）互不相交，且全在板里
+#   4) 板内各块（大字 / 副标题 / 出牌槽 / 牌库堆 / 弃牌 chip / 内层虚线框）互不相交，且全在板里
 #   5) 出牌槽纯函数：单张居中、多张压缩、顺序从左到右、不出可用区
 #   6) 桌面小卡的实际位置 == Layout.table_slot_rects()（写死的旧槽位已删除）
 #   7) 牌库堆数字跟着 db.get_remaining_count() 走（抽空 → 压暗到 0.45 透明度）
@@ -62,6 +63,7 @@ func _run():
 	_test_slot_math()
 	await _test_live_cards()
 	_test_deck_pile()
+	_test_center_panel()
 
 	if fails == 0:
 		print("ALL TABLE AREA TESTS PASSED")
@@ -167,15 +169,38 @@ func _test_inner_parts() -> void:
 	if frame == null or not is_instance_valid(frame):
 		return
 	var frame_rect: Rect2 = _node_rect(frame)
-	var title: Label = scene.table_title_label
-	_check(title != null and is_instance_valid(title), "「桌面」小标题 TableTitleLabel 已建")
-	if title != null and is_instance_valid(title):
-		_check(title.text != "", "小标题文案非空（%s）" % title.text)
-		_check(title.get_parent() == frame, "小标题是牌桌框的子节点（跟着框走）")
-		_check(_inner_rect(title) == LayoutScript.table_title_rect(),
-			"小标题落在 Layout.table_title_rect() %s（实际 %s）"
-				% [str(LayoutScript.table_title_rect()), str(_inner_rect(title))])
-		_check(frame_rect.encloses(_inner_rect(title)), "小标题在框内")
+	# §3.2 副标题：它不是底板的子节点（画布坐标的 Label，与 TableLabel 同层），
+	# 但几何仍然只有一个真源 —— Layout.table_sub_rect()
+	var sub: Label = scene.table_sub_label
+	_check(sub != null and is_instance_valid(sub), "桌面副标题 TableSubLabel 已建（§3.2）")
+	if sub != null and is_instance_valid(sub):
+		_check(_node_rect(sub) == LayoutScript.table_sub_rect(),
+			"副标题落在 Layout.table_sub_rect() %s（实际 %s）"
+				% [str(LayoutScript.table_sub_rect()), str(_node_rect(sub))])
+		_check(frame_rect.encloses(_node_rect(sub)), "副标题在框内")
+		_check(sub.horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER,
+			"副标题水平居中（与大字 / 小卡同一轴线）")
+		_check(sub.get_theme_font_size("font_size") == 10,
+			"副标题 10 号字（实际 %d）" % sub.get_theme_font_size("font_size"))
+		_check(sub.mouse_filter == Control.MOUSE_FILTER_IGNORE, "副标题不吃点击")
+	# §3.2 弃牌 chip：底板子节点（与牌库堆同列），只写张数不画牌面
+	var chip: Panel = scene.discard_chip
+	_check(chip != null and is_instance_valid(chip), "弃牌计数 DiscardChip 已建（§3.2）")
+	if chip != null and is_instance_valid(chip):
+		_check(chip.get_parent() == frame, "弃牌 chip 是牌桌框的子节点（跟着桌面走）")
+		_check(_inner_rect(chip) == LayoutScript.table_chip_rect(),
+			"弃牌 chip 落在 Layout.table_chip_rect() %s（实际 %s）"
+				% [str(LayoutScript.table_chip_rect()), str(_inner_rect(chip))])
+		_check(frame_rect.encloses(_inner_rect(chip)), "弃牌 chip 在框内")
+		_check(not _inner_rect(chip).intersects(LayoutScript.deck_pile_rect()),
+			"弃牌 chip 不叠牌库堆")
+		_check(not _inner_rect(chip).intersects(LayoutScript.table_slot_area()),
+			"弃牌 chip 不叠出牌槽（放右侧列才永远不压牌）")
+		_check(chip.mouse_filter == Control.MOUSE_FILTER_IGNORE, "弃牌 chip 不吃点击")
+	var chip_lbl: Label = scene.discard_chip_label
+	_check(chip_lbl != null and is_instance_valid(chip_lbl), "弃牌张数 DiscardChipLabel 已建")
+	if chip_lbl != null and is_instance_valid(chip_lbl):
+		_check(chip_lbl.text.begins_with("弃牌"), "chip 文案以「弃牌」开头（%s）" % chip_lbl.text)
 	var pile: Panel = scene.deck_pile
 	_check(pile != null and is_instance_valid(pile), "牌库堆 DeckPile 已建")
 	if pile != null and is_instance_valid(pile):
@@ -339,3 +364,66 @@ func _test_deck_pile() -> void:
 	_check(cnt.text == "0", "牌库抽空后显示 0（实际 %s）" % cnt.text)
 	_check(absf(scene.deck_pile.modulate.a - 0.45) < 0.01,
 		"牌库抽空后卡背压暗到 0.45（实际 %.2f）" % scene.deck_pile.modulate.a)
+
+
+# ---------------- 8. 中央面板（§3.2）：大字 / 副标题 / 弃牌 chip ----------------
+func _test_center_panel() -> void:
+	var gm = scene.game_manager
+	var head: Label = scene.table_label
+	var sub: Label = scene.table_sub_label
+	var cl: Label = scene.discard_chip_label
+	if gm == null or head == null or sub == null or cl == null:
+		_check(false, "中央面板：节点或 game_manager 缺失")
+		return
+
+	# 空桌：大字「桌面: 空」18 号居中、副标题清空、chip 0 且压暗
+	gm.table_cards = []
+	gm.table_player_index = -1
+	gm.table_pattern = -1
+	scene.call("_update_table_label")
+	scene.call("_update_table_decor")
+	_check(head.text == "桌面: 空", "空桌大字 = 「桌面: 空」（实际 %s）" % head.text)
+	_check(head.get_theme_font_size("font_size") == 18,
+		"大字 18 号（实际 %d）" % head.get_theme_font_size("font_size"))
+	_check(head.horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER, "大字水平居中")
+	_check(sub.text == "", "空桌不留上一手的副标题（实际「%s」）" % sub.text)
+	_check(cl.text == "弃牌 0", "空桌 chip 显示「弃牌 0」（实际 %s）" % cl.text)
+	_check(absf(scene.discard_chip.modulate.a - 0.6) < 0.01,
+		"0 张时 chip 压暗到 0.6（实际 %.2f）" % scene.discard_chip.modulate.a)
+
+	# 摆一手真实的牌：大字只写牌型名，谁打出 / 几张进副标题
+	var cp = gm.get_current_player()
+	if cp == null or cp.get_hand_count() < 2:
+		_check(false, "中央面板：当前玩家手牌不足 2 张")
+		return
+	gm.table_cards = [cp.hand[0], cp.hand[1]]
+	gm.table_player_index = gm.get_current_player_index()
+	gm.table_pattern = CardPatternsScript.CardPattern.ELEMENT
+	scene.call("_update_table_label")
+	var want_type: String = CardPatternsScript.get_pattern_name(CardPatternsScript.CardPattern.ELEMENT)
+	_check(head.text == "桌面: " + want_type,
+		"大字只写牌型名（实际 %s，期望「桌面: %s」）" % [head.text, want_type])
+	_check(not head.text.contains("打出"), "大字里不再出现「打出」（那是副标题的事）")
+	_check(sub.text.contains("打出"), "副标题写「谁打出」（%s）" % sub.text)
+	_check(sub.text.contains("2 张"), "副标题写张数（%s）" % sub.text)
+	_check(sub.text.contains(cp.player_name), "副标题带出牌者名字（%s）" % sub.text)
+
+	# 弃牌 chip：数字必须来自引擎（AI 达上限自动弃牌不经过 UI，前端计数会漏）
+	var d0: int = gm.get_discard_count()
+	gm.player_discard_and_pass(gm.get_current_player_index(), cp.hand[0])
+	_check(gm.get_discard_count() == d0 + 1,
+		"弃牌后引擎计数 +1（%d → %d）" % [d0, gm.get_discard_count()])
+	scene.call("_update_table_decor")
+	_check(cl.text == "弃牌 %d" % gm.get_discard_count(),
+		"chip 跟着引擎计数（实际 %s）" % cl.text)
+	_check(scene.discard_chip.modulate.a > 0.99, "有弃牌后 chip 恢复不透明")
+
+	# 联机口径：弃牌数**不进 state_hash**（D23：进度计数不进指纹），但要进快照
+	var h_before: int = gm.state_hash()
+	var snap: Dictionary = gm.to_snapshot()
+	gm.discard_count += 7
+	_check(gm.state_hash() == h_before, "弃牌数不进 state_hash（改它不影响指纹）")
+	_check(int(snap.get("discard_count", -1)) == d0 + 1,
+		"快照里带 discard_count（%s）" % str(snap.get("discard_count")))
+	gm.discard_count -= 7
+

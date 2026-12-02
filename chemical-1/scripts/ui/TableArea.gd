@@ -1,7 +1,7 @@
 # ============================================================
 # scripts/ui/TableArea.gd
 # 顶部状态栏（三行：回合·阶段 / 牌权 / 出牌方向）+ 桌面底板（§1：内层虚线框 / 周期表网格 /
-# 中央内容：标题文案 + 出牌槽 + 牌库堆）+ 桌面迷你卡槽。
+# 中央内容：牌型大字 + 出牌槽 + 副标题 + 牌库堆 + 弃牌 chip）+ 桌面迷你卡槽。
 # 状态（status_bar_label / table_label / table_card_buttons / _table_sig）留在 root ——
 # _refresh_ui 编排与 _update_info_label 都要读。
 #
@@ -56,21 +56,24 @@ func _build_table_decor() -> void:
 		board = TableInnerScript.new(_ui)
 	board.build(frame)
 
-	var title_rect: Rect2 = LAYOUT.table_title_rect()
-	var title := Label.new()
-	title.name = "TableTitleLabel"
-	title.text = "桌面"
-	title.add_theme_font_size_override("font_size", 13)
-	title.add_theme_color_override("font_color", _ui.TABLE_TEXT_COLOR)
-	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	title.position = title_rect.position - frame_rect.position
-	title.size = title_rect.size
-	frame.add_child(title)
-	# §1/§6 口径：桌面文案（TableLabel）搬进框内标题行后，这四字小标题就是纯重复 ——
-	# 隐藏但保留节点（verify_table_area / verify_layout 仍在量它的矩形与文案）。
-	title.visible = false
-	_ui.table_title_label = title
+	# §3.2 副标题：小卡行下面一行 10 号灰字（谁打出 · 几张 · 化学式 / 标记）。
+	# 大字从此只写牌型名，具体信息全在这里 —— 原来全挤在一行 13 号字里，越长越难扫。
+	var sub_rect: Rect2 = LAYOUT.table_sub_rect()
+	var sub := Label.new()
+	sub.name = "TableSubLabel"
+	sub.text = ""
+	sub.add_theme_font_size_override("font_size", 10)
+	sub.add_theme_color_override("font_color", _ui.TABLE_SUB_COLOR)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	# 长句（化学式 + 免疫 + 投票认定 + 接炸中）宁可省略号，也不许折行顶到提示条
+	sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	sub.clip_text = true
+	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sub.position = sub_rect.position
+	sub.size = sub_rect.size
+	_ui._layer(0).add_child(sub)
+	_ui.table_sub_label = sub
 
 	# 牌库堆：卡背 + 剩余张数（数字压在卡背上，和实体牌堆的观感一致）
 	var pile_rect: Rect2 = LAYOUT.deck_pile_rect()
@@ -97,8 +100,34 @@ func _build_table_decor() -> void:
 	pile.add_child(cnt)
 	_ui.deck_pile_label = cnt
 
+	# §3.2 弃牌计数 chip：牌库堆正下方一行，只写张数、不画牌面 ——
+	# 它统计的是「本局一共弃了几张」，属于展示数据，不算规则状态（不进 state_hash）。
+	var chip_rect: Rect2 = LAYOUT.table_chip_rect()
+	var chip := Panel.new()
+	chip.name = "DiscardChip"
+	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chip.add_theme_stylebox_override("panel", _ui._make_panel_style("discard_chip"))
+	chip.tooltip_text = "本局累计弃牌张数"
+	chip.position = chip_rect.position - frame_rect.position
+	chip.size = chip_rect.size
+	frame.add_child(chip)
+	_ui.discard_chip = chip
 
-# 每帧刷新只改一个数字：牌库堆 / 牌桌框都是常驻节点，不参与重建
+	var chip_lbl := Label.new()
+	chip_lbl.name = "DiscardChipLabel"
+	chip_lbl.text = "弃牌 0"
+	chip_lbl.add_theme_font_size_override("font_size", 10)
+	chip_lbl.add_theme_color_override("font_color", _ui.TABLE_SUB_COLOR)
+	chip_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	chip_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	chip_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chip_lbl.position = Vector2.ZERO
+	chip_lbl.size = chip_rect.size
+	chip.add_child(chip_lbl)
+	_ui.discard_chip_label = chip_lbl
+
+
+# 每帧刷新只改两个数字：牌库堆 / 弃牌 chip —— 都是常驻节点，不参与重建
 func _update_table_decor() -> void:
 	if _ui.deck_pile_label == null or not is_instance_valid(_ui.deck_pile_label):
 		return
@@ -110,6 +139,12 @@ func _update_table_decor() -> void:
 	# 牌库抽空：卡背压暗一档 + 文案归零，避免「0 张还在抽」的错觉
 	if _ui.deck_pile != null and is_instance_valid(_ui.deck_pile):
 		_ui.deck_pile.modulate = Color(1, 1, 1, 1) if n > 0 else Color(1, 1, 1, 0.45)
+	# §3.2 弃牌 chip：0 张时压暗（开局整块白 chip 会跟牌库堆抢注意力）
+	if _ui.discard_chip_label != null and is_instance_valid(_ui.discard_chip_label):
+		var dc: int = int(_ui.game_manager.get_discard_count()) if _ui.game_manager != null else 0
+		_ui.discard_chip_label.text = "弃牌 %d" % dc
+		if _ui.discard_chip != null and is_instance_valid(_ui.discard_chip):
+			_ui.discard_chip.modulate = Color(1, 1, 1, 1) if dc > 0 else Color(1, 1, 1, 0.6)
 
 
 # ============================================================
@@ -375,27 +410,29 @@ func _update_table_label() -> void:
 			pat = _ui.CardPatternsScript.detect_pattern(cards)
 		var pn = _ui.CardPatternsScript.get_pattern_name(pat)
 		var en = _ui.CardPatternsScript.get_element_display(cards)
-		var syms: Array = []
-		for c in cards: syms.append(c.symbol)
-		var txt = "桌面: %s 打出 %s" % [p.player_name, pn]
-		if en != "": txt += " " + en
+		# 大字只写牌型名（§3.2）：这一手「是什么」放最大，其余信息进副标题
+		_set_table_text("桌面: " + pn, pat)
+
+		# 副标题（10 号灰）：谁打出 · 几张 · 元素串 / 化学式 · 各种标记
+		var sub: Array = []
+		sub.append("%s 打出" % p.player_name)
+		sub.append("%d 张" % cards.size())
+		if en != "": sub.append(en)
 		if pat == _ui.CardPatternsScript.CardPattern.COMPOUND:
 			var table_cv = _ui.game_manager.get_table_custom_valences()
 			var fi = _ui.CompoundSolverScript.get_compound_formula(cards, table_cv)
 			if not fi.is_empty():
 				var formula = fi.get("formula", "")
 				if formula != "":
-					txt += " " + formula
 					var comp_name = _ui.CompoundSolverScript.get_compound_name(cards, table_cv)
-					if comp_name != "":
-						txt += "（" + comp_name + "）"
-		if _ui.game_manager.is_compound_immune(): txt += " [免疫]"
+					sub.append(formula if comp_name == "" else "%s（%s）" % [formula, comp_name])
+		if _ui.game_manager.is_compound_immune(): sub.append("免疫")
 		# D22：这一手的合法性来自「其他玩家投票认定」，不是引擎配平 ——
 		# 必须写在桌面上，否则后来的人（含观战 / 重连）会以为是引擎算出来的。
 		if _ui.game_manager.is_compound_legalized(cards) \
-				and pat == _ui.CardPatternsScript.CardPattern.COMPOUND: txt += "（投票认定）"
-		if _ui.game_manager.is_clan_bomb_chain_active(): txt += " ⚠接炸中"
-		_set_table_text(txt, pat)
+				and pat == _ui.CardPatternsScript.CardPattern.COMPOUND: sub.append("（投票认定）")
+		if _ui.game_manager.is_clan_bomb_chain_active(): sub.append("⚠接炸中")
+		_set_table_sub_text(" · ".join(sub))
 
 		# 为桌面迷你卡牌计算每个元素的化合价
 		var card_valences: Dictionary = {}
@@ -479,6 +516,8 @@ func _update_table_label() -> void:
 		_clear_mini_cards()
 		_ui._table_sig = ""
 		_set_table_text("桌面: 空", -1)
+		# 空桌不留上一手的副标题（否则「人机 1 打出 · 3 张」会和「桌面: 空」同屏）
+		_set_table_sub_text("")
 
 
 
@@ -500,9 +539,32 @@ func _set_table_text(txt: String, pat: int) -> void:
 		return
 	var changed: bool = _ui.table_label.text != txt
 	_ui.table_label.text = txt
+	# §3.2：大字固定 18 号（空桌也 18 —— 同一行高度不变，小卡行就不会上下跳）。
+	# 这里再写一次字号是防「场景文件被人改回 13」：Layout.TABLE_TITLE_H=26 是 18 号字的字面行高。
+	if _ui.table_label.get_theme_font_size("font_size") != 18:
+		_ui.table_label.add_theme_font_size_override("font_size", 18)
 	_ui.table_label.add_theme_color_override("font_color", _table_type_color(pat))
 	if changed:
 		_tween_table_label_reveal()
+
+
+# 副标题（§3.2）单独一个入口：不改字号 / 颜色（10 号灰是常量），
+# 但换字时和大字一起淡入 —— 两块字是「同一手牌」的两行，一个淡一个瞬移会看着别扭。
+func _set_table_sub_text(txt: String) -> void:
+	if _ui.table_sub_label == null or not is_instance_valid(_ui.table_sub_label):
+		return
+	var changed: bool = _ui.table_sub_label.text != txt
+	_ui.table_sub_label.text = txt
+	if not changed:
+		return
+	var old = _ui.table_sub_label.get_meta("reveal_tween", false)
+	if old is Tween and old.is_valid():
+		old.kill()
+	_ui.table_sub_label.modulate = Color(1, 1, 1, 0.15)
+	var tw = _ui.create_tween()
+	tw.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_ui.table_sub_label, "modulate:a", 1.0, _ui.TABLE_REVEAL_MS / 1000.0)
+	_ui.table_sub_label.set_meta("reveal_tween", tw)
 
 
 # 淡入而不是瞬间换字：桌面是全场视线焦点，"啪"一下换掉容易被当成误刷

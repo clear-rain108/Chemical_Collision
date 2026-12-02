@@ -122,9 +122,11 @@ var status_bar_label: Label = null      # 状态栏第一行（第 N 回合 · �
 var status_owner_label: Label = null    # 状态栏第二行左（牌权：谁 + 人机/❄/⏸）
 var status_dir_label: Label = null      # 状态栏第二行中（出牌方向 · 顺/逆时针）
 var hand_label: Label = null            # 手牌小标题（「我的手牌: 8/16」，承接状态栏删掉的手牌数）
-var table_label: Label = null           # 桌面信息
+var table_label: Label = null           # 桌面大字（§3.2：18 号牌型名「桌面: 族炸」/「桌面: 空」）
+var table_sub_label: Label = null       # 桌面副标题（§3.2：谁打出 · 几张 · 化学式 / 标记）
 var table_frame: Panel = null           # 桌面底板（§1：整张桌子 16..1136 × 68..466）
-var table_title_label: Label = null     # 桌面底板左上角「桌面」小标题
+var discard_chip: Panel = null          # 弃牌计数 chip（§3.2：牌库堆正下方，只写张数不画牌面）
+var discard_chip_label: Label = null    # chip 上的「弃牌 N」
 var deck_pile: Panel = null             # 牌库堆（卡背）
 var deck_pile_label: Label = null       # 牌库堆上的剩余张数
 var mode_strip_panel: Panel = null      # 模式 / 补充规则窄条（§11：右栏常驻提示）
@@ -344,6 +346,9 @@ const SHADOW_COLOR := Color(0.1, 0.15, 0.22, 0.14)
 const SHADOW_SIZE := 3
 const SHADOW_OFFSET := Vector2(0, 2)
 const TABLE_TEXT_COLOR := Color(0.17, 0.24, 0.31, 1.0)  # 桌面文字常态（单质 / 空桌）
+# §3.2 桌面副标题 + 弃牌 chip 文字：10 号灰（#6B7280）—— 大字已经是视线焦点，
+# 这一行只做「补充说明」，再深就变成两行同等重要的字。
+const TABLE_SUB_COLOR := Color(0.42, 0.45, 0.49, 1.0)
 
 # ---- 动效规范（P3）：页面淡入 / 按钮缩放 ----
 # 页面淡入采用「根节点常驻同色底 + 目标页 modulate 0→1」，不改 visible 语义：

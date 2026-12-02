@@ -400,12 +400,13 @@ func _test_table_marker(scene) -> void:
 	_check(int(gm.apply_event(ev)) == 0, "U10 「投票通过」事件落子成功")
 	_check(gm.is_compound_legalized(hit["cards"]), "U10 该组成已进白名单")
 	scene.call("_update_table_label")
-	_check(String(scene.table_label.text).find("（投票认定）") >= 0,
-		"U10 桌面文案标注「（投票认定）」：%s" % scene.table_label.text)
+	# §3.2 起大字只写牌型名，「（投票认定）」这种补充标注落在副标题（table_sub_label）
+	_check(String(scene.table_sub_label.text).find("（投票认定）") >= 0,
+		"U10 桌面副标题标注「（投票认定）」：%s" % scene.table_sub_label.text)
 	# 同一组牌若不是以化合物打出（牌型不同），不该被贴上投票标记
 	gm.table_pattern = CardPatternsScript.CardPattern.ELEMENT
 	scene.call("_update_table_label")
-	_check(String(scene.table_label.text).find("（投票认定）") < 0,
+	_check(String(scene.table_sub_label.text).find("（投票认定）") < 0,
 		"U10 非化合物牌型不加「（投票认定）」")
 
 

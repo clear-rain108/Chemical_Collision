@@ -26,6 +26,7 @@ func _init(ui) -> void:
 # kind: card / card_selected / card_hover / card_hover_selected
 #       mini_card / mini_card_hover / button / tab_on / tab_off
 #       table_frame / deck_pile（§1 桌面底板 + 牌库堆）
+#       discard_chip（§3.2 弃牌计数 chip）
 #       seat_card / seat_card_active / seat_avatar / seat_avatar_active /
 #       seat_card_back / seat_badge_* / seat_active_dot（M3 §2 席位卡）
 #       mode_strip（§11 模式 / 补充规则窄条）
@@ -102,6 +103,11 @@ func _build_style(kind: String) -> StyleBoxFlat:
 		"deck_pile":
 			# 牌库堆（卡背）：与按钮同色系但描边更亮，和「一张扣着的牌」对得上；剩余张数用白字压中间。
 			_style_base(sb, Color(0.173, 0.243, 0.314, 1.0), Color(0.4, 0.55, 0.7, 1.0), _ui.BORDER_W_ACTIVE, _ui.CARD_RADIUS, true)
+		"discard_chip":
+			# 弃牌计数 chip（§3.2）：牌库堆正下方的一句统计，只写张数、不画牌面。
+			# 白底 + 中性细描边 + 胶囊圆角（20 高 → 半径 10）；刻意不用按钮的深蓝底，
+			# 否则它会抢同列「牌库堆」的重心。
+			_style_base(sb, Color(1.0, 1.0, 1.0, 0.78), _ui.BORDER_NEUTRAL, _ui.BORDER_W, 10, false)
 		"valence_chip":
 			# 卡面价态圆底：极浅暖底，把 12~15px 的红色价态文字从白卡面上托起来
 			_style_base(sb, Color(0.98, 0.93, 0.93, 1.0), Color(0, 0, 0, 0), 0, _ui.CHIP_RADIUS, false)

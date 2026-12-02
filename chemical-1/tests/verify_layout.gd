@@ -180,12 +180,21 @@ func _test_scene_nodes() -> void:
 			"TableFrame = Layout.table_frame() %s（实际 %s）"
 				% [str(LayoutScript.table_frame()), str(_rect(frame))])
 		var origin: Vector2 = frame.position
-		var title: Control = scene.table_title_label
-		if title != null and is_instance_valid(title):
-			_check(Rect2(origin + title.position, title.size) == LayoutScript.table_title_rect(),
-				"TableTitleLabel = Layout.table_title_rect() %s（实际 %s）"
-					% [str(LayoutScript.table_title_rect()),
-						str(Rect2(origin + title.position, title.size))])
+		# §3.2 中央面板：副标题在底板内层（大字 / 小卡 / 牌库堆的几何断言在 verify_table_area）
+		var sub_lbl: Control = scene.table_sub_label
+		_check(sub_lbl != null and is_instance_valid(sub_lbl), "TableSubLabel 已建（§3.2 桌面副标题）")
+		if sub_lbl != null and is_instance_valid(sub_lbl):
+			_check(_rect(sub_lbl) == LayoutScript.table_sub_rect(),
+				"TableSubLabel = Layout.table_sub_rect() %s（实际 %s）"
+					% [str(LayoutScript.table_sub_rect()), str(_rect(sub_lbl))])
+		# 弃牌 chip 是底板的子节点：坐标相对底板，所以要加 origin
+		var chip: Control = scene.discard_chip
+		_check(chip != null and is_instance_valid(chip), "DiscardChip 已建（§3.2 弃牌计数）")
+		if chip != null and is_instance_valid(chip):
+			_check(Rect2(origin + chip.position, chip.size) == LayoutScript.table_chip_rect(),
+				"DiscardChip = Layout.table_chip_rect() %s（实际 %s）"
+					% [str(LayoutScript.table_chip_rect()),
+						str(Rect2(origin + chip.position, chip.size))])
 		var pile: Control = scene.deck_pile
 		if pile != null and is_instance_valid(pile):
 			_check(Rect2(origin + pile.position, pile.size) == LayoutScript.deck_pile_rect(),

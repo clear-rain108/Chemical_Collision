@@ -51,6 +51,13 @@ var last_reject_reason: String = ""
 # UI / 提示 / AI 需要知道「这批牌被当成什么」时读这个字段，不要自己再 detect 一遍。
 var last_evaluated_pattern: int = -1
 
+# 本局累计弃牌张数（M3 §3.2 桌面 chip）。**纯展示数据**：
+#   · 不进 _canonical_string()（D23：进度计数不进指纹，否则同一局面两端算出两个 hash）；
+#   · 进 to_snapshot()（重连 / 中途加入的 UI 也要能看到这个数字，和 turn_count 同理）。
+# 为什么不让 UI 自己数：AI 达上限自动弃牌走的是引擎内部路径
+# （player_pass → _ai_pick_discard），不经过 UI 的任何回调，纯前端计数会漏。
+var discard_count: int = 0
+
 # 信息记录（统一日志模块）
 var logger: RefCounted = GameLoggerScript.new()
 var log_messages: Array:
@@ -171,6 +178,7 @@ func init_game(player_count: int = 4, ai_count: int = 3, rng_seed: int = -1) -> 
 	ai_no_draw = false
 	level0_rule_tip = ""
 	level0_last_player_action = ""
+	discard_count = 0
 	logger.clear_logs()
 	deck_seed = rng_seed
 	event_log.clear()
@@ -878,6 +886,7 @@ func player_pass(player_index: int) -> void:
 			var discard = _ai_pick_discard(player)
 			if discard != null:
 				player.remove_cards([discard])
+				discard_count += 1
 				log_messages.append("%s 手牌达上限，自动弃置 %s 并跳过" % [player.player_name, discard.symbol])
 		player_fail_sequence_constraint(player_index)
 		return
@@ -889,6 +898,7 @@ func player_pass(player_index: int) -> void:
 			var discard = _ai_pick_discard(player)
 			if discard != null:
 				player.remove_cards([discard])
+				discard_count += 1
 				log_messages.append("%s 手牌达上限，自动弃置 %s 并跳过" % [player.player_name, discard.symbol])
 			else:
 				if clan_bomb_chain_active:
@@ -951,6 +961,7 @@ func player_discard_and_pass(player_index: int, card_to_discard) -> void:
 		return
 	var player = players[player_index]
 	player.remove_cards([card_to_discard])
+	discard_count += 1
 	player.has_passed = true
 	log_messages.append("%s 手牌达上限，弃置 %s 并跳过" % [player.player_name, card_to_discard.symbol])
 	# 手牌达上限又背着顺序约束：弃 1 张（上面已弃）+ 罚抽 2 张，约束随即结束
@@ -1290,6 +1301,10 @@ func get_table_player_index() -> int:
 func get_table_custom_valences() -> Dictionary:
 	return table_custom_valences
 
+# 本局累计弃牌张数（§3.2 桌面 chip）：只给 UI 读，不参与任何规则判定
+func get_discard_count() -> int:
+	return discard_count
+
 func get_database() -> RefCounted:
 	return database
 
@@ -1473,6 +1488,8 @@ func to_snapshot() -> Dictionary:
 		# 漏了它 → 新客人重放同一笔 compound_ruling 时配平失败 → 立刻 -109。
 		"compound_rulings": compound_ruling_keys(),
 		"players": seats,
+		# §3.2 弃牌 chip 的数字：进快照（重连 / 中途加入要能显示），但不进 state_hash
+		"discard_count": discard_count,
 		"log_count": log_messages.size(),
 	}
 

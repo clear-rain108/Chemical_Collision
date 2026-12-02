@@ -179,21 +179,38 @@ const TABLE_RADIUS := 18                      # 底板圆角（比卡牌 8 大�
 const TABLE_INSET := 14.0                     # 外框 → 内层虚线框
 const TABLE_GRID_COLS := 8                    # 周期表网格：8 列 → 7 条分隔线
 
-# ---- 中央内容（标题文案 + 出牌槽 + 牌库堆）----
+# ---- 中央内容（§3.2 中央面板：大字 / 小卡 / 副标题 / 牌库堆 / 弃牌 chip）----
 # 底板的上半段被席位卡带（82..186）和教程文本带（186..284）占着，所以内容只能落在
-# 290..404 这一条；横向左让日志抽屉（右沿 312）、右让操作面板列（左沿 890）：
-#   出牌槽 320..814 —— 小卡行在其中水平居中（中心 567，与底板中心 576 差 9：
-#                      牌库堆在右端吃掉了对称，宁可偏 9px 也不压抽屉）；
-#   牌库堆 826..870 —— 右沿 870 = 操作列左 890 - 20。
-# 内框（30..1122 × 82..452）把整块内容包住，虚线不会穿过卡片。
+# 290..426 这一条（426 = 提示条顶 = HINT_BOTTOM 466 - HINT_H 40）；
+# 横向左让日志抽屉（右沿 312）、右让操作面板列（左沿 890）：
+#   大字行   287..313 —— 18 号牌型名（「桌面: 族炸」/「桌面: 空」），水平居中；
+#   出牌槽   313..403 —— 72×90 小卡，在其内水平居中（中心 567，与底板中心 576 差 9：
+#                        牌库堆在右端吃掉了对称，宁可偏 9px 也不压抽屉）；
+#   副标题   403..426 —— 10 号灰字（谁打出 · 几张 · 化学式 / 标记），与大字同一轴线；
+#   牌库堆   826..870 × 328..388 —— 右沿 870 = 操作列左 890 - 20，纵向对小卡行居中；
+#   弃牌 chip 818..870 × 390..410 —— 牌库堆正下方、右沿同 870。放右侧列而不是副标题行：
+#                        7 张牌时槽位右沿正好到 814，chip 挤进行内会压到最后一张卡。
+# 为什么是 26 + 90 + 23 = 139，而不是「26 + 90 + 14 = 130」：
+#   Label 的**初始**最小高度是 23（字体还没解析时的默认字号），Control 在 `set_size` 那一刻
+#   会被它钳住；等字体解析完，18 号的真实最小高是 26（于是被撑到 26），而 10 号的真实最小高
+#   只有 14 —— 但 Control **只长不缩**，副标题会永远停在 23。实测见 tools 里的探针：
+#   `TableLabel size=26 min=26 / TableSubLabel size=23 min=14`。
+#   所以行高按「26 / 23」给、两处缝都为 0，整块从 287 起（教程文本底 284 再留 3px），
+#   正好 287..426（426 = 提示条顶），比原来的 290 上移了 3px。
+# 内框（30..1122 × 82..452）把整块包住。
 const TABLE_CONTENT_LEFT := 320.0              # = LOG_LEFT + LOG_W + 8
 const TABLE_CONTENT_RIGHT := 870.0             # = ACTION_LEFT - 20
-const TABLE_CONTENT_TOP := 290.0               # = 教程文本底 284 + 6
-const TABLE_TITLE_H := 23.0                   # 「桌面」小标题行（13 号字的 Label 最小高就是 23）
-const TABLE_TITLE_GAP := 1.0                  # 标题行与小卡行之间的间距（行高已含字面留白）
+const TABLE_CONTENT_TOP := 287.0               # = 教程文本底 284 + 3（比 §3.1 的 290 上移 3px，见上）
+const TABLE_TITLE_H := 26.0                    # 大字行（18 号字的字面行高；小了会被 Control 钳回去）
+const TABLE_TITLE_GAP := 0.0                   # 大字行与出牌槽之间不留缝：26+90+23 正好 139
 const TABLE_PILE_W := 44.0                    # 牌库堆（卡背 + 剩余张数，数字压在卡背上）
 const TABLE_PILE_H := 60.0
 const TABLE_PILE_GAP := 12.0                  # 牌库堆与出牌槽之间
+const TABLE_SUB_H := 23.0                     # 副标题行（10 号字的真实最小高是 14，但初始被钳成 23 后不缩）
+const TABLE_SUB_GAP := 0.0                    # 小卡行与副标题之间不留缝
+const TABLE_CHIP_W := 52.0                    # 弃牌 chip（「弃牌 12」在 10 号字下约 34 宽）
+const TABLE_CHIP_H := 20.0
+const TABLE_CHIP_GAP := 2.0                   # 牌库堆底到 chip 顶
 
 # ---- 桌面小卡（尺寸与 SidePanels._build_mini_card_button 的 custom_minimum_size 同源）----
 const MINI_W := 72.0
@@ -425,17 +442,26 @@ static func table_grid_x() -> Array:
 	return out
 
 
-# 「桌面」小标题：内容行左端，宽度留给 4 个汉字 + 抖动余量（节点已隐藏，几何仍被测试量）
-static func table_title_rect() -> Rect2:
-	return Rect2(TABLE_CONTENT_LEFT, TABLE_CONTENT_TOP, 300.0, TABLE_TITLE_H)
-
-
-# 桌面文案（Main.tscn 的 TableLabel：「桌面: 空」/「桌面: 人机 1 打出 族炸 …」）：
-# §2 起席位卡占桌面带上半段 82..186，这条文案必须让位；§1 起它落在底板的内容行
-# （「桌面」二字由它承担）。宽度 = 出牌槽宽（右端留给牌库堆），高度 = 标题行 23。
+# 桌面大字（Main.tscn 的 TableLabel，文案由 ui/TableArea.gd 接管）：
+# §3.2 起它只写**牌型名**（18 号 + 牌型色），谁打出 / 几张 / 化学式 / 标记都挪到副标题 ——
+# 「这一手是什么」成为全场视线焦点里最大的字。宽度 = 出牌槽宽（右端留给牌库堆）。
 static func table_text_rect() -> Rect2:
 	var area := table_slot_area()
 	return Rect2(area.position.x, TABLE_CONTENT_TOP, area.size.x, TABLE_TITLE_H)
+
+
+# 副标题行：小卡行下面一行（10 号灰字），横向与大字 / 小卡同一轴线（同一个 area）
+static func table_sub_rect() -> Rect2:
+	var area := table_slot_area()
+	return Rect2(area.position.x, area.end.y + TABLE_SUB_GAP, area.size.x, TABLE_SUB_H)
+
+
+# 弃牌计数 chip：牌库堆正下方一行、右沿与内容行右端对齐。
+# 只显示张数、不画牌面 —— 它是「本局一共弃了几张」的统计，不是弃牌堆（§3.2 口径）。
+static func table_chip_rect() -> Rect2:
+	var pile := deck_pile_rect()
+	return Rect2(TABLE_CONTENT_RIGHT - TABLE_CHIP_W, pile.end.y + TABLE_CHIP_GAP,
+		TABLE_CHIP_W, TABLE_CHIP_H)
 
 
 # 小卡行的纵向位置（标题行下面一行，行高 = 小卡高）
@@ -461,12 +487,13 @@ static func deck_pile_rect() -> Rect2:
 		TABLE_PILE_H)
 
 
-# 中央内容整块（标题行 + 小卡行 + 牌库堆）：教程第 2 步的高亮框用它 ——
-# 不能再用整张底板，底板现在把席位卡和日志抽屉都包进去了，圈整块等于圈全屏。
+# 中央内容整块（§3.2：大字行 + 小卡行 + 副标题行，横向到牌库堆 / chip 右沿）：
+# 教程第 2 步的高亮框用它 —— 不能再用整张底板，底板现在把席位卡和日志抽屉都包进去了，
+# 圈整块等于圈全屏。
 static func table_content_rect() -> Rect2:
 	var area := table_slot_area()
 	return Rect2(area.position.x, TABLE_CONTENT_TOP,
-		TABLE_CONTENT_RIGHT - area.position.x, area.end.y - TABLE_CONTENT_TOP)
+		TABLE_CONTENT_RIGHT - area.position.x, table_sub_rect().end.y - TABLE_CONTENT_TOP)
 
 
 static func tutorial_band() -> Rect2:
@@ -599,29 +626,37 @@ static func band_violations() -> Array:
 				out.append("周期表网格第 %d 条 x %.0f 出了内框 %s" % [i + 1, gx, str(inner)])
 			elif not is_equal_approx(gx - inner.position.x, gstep * float(i + 1)):
 				out.append("周期表网格第 %d 条 x %.0f 不是等分位置" % [i + 1, gx])
-	# 中央内容三块：标题 / 出牌槽 / 牌库堆 —— 都在底板内且互不相交
-	var title := table_title_rect()
+	# 中央内容五块（§3.2）：大字 / 出牌槽 / 副标题 / 牌库堆 / 弃牌 chip ——
+	# 都在底板内、按 y 顺序排开、互不相交
+	var head := table_text_rect()
 	var slots := table_slot_area()
+	var sub := table_sub_rect()
 	var pile := deck_pile_rect()
-	for pair in [["标题", title], ["出牌槽", slots], ["牌库堆", pile]]:
+	var chip := table_chip_rect()
+	for pair in [["桌面大字", head], ["出牌槽", slots], ["副标题", sub],
+			["牌库堆", pile], ["弃牌 chip", chip]]:
 		if not table.encloses(pair[1]):
 			out.append("%s %s 出了桌面底板 %s" % [pair[0], str(pair[1]), str(table)])
-	if title.end.y > slots.position.y:
-		out.append("牌桌标题底 %.0f 压到出牌槽顶 %.0f" % [title.end.y, slots.position.y])
-	if slots.end.y > hint.position.y:
-		out.append("出牌槽底 %.0f 压到提示条顶 %.0f" % [slots.end.y, hint.position.y])
+	if head.end.y > slots.position.y:
+		out.append("桌面大字底 %.0f 压到出牌槽顶 %.0f" % [head.end.y, slots.position.y])
+	if head.end.x > pile.position.x:
+		out.append("桌面大字右 %.0f 压到牌库堆左 %.0f" % [head.end.x, pile.position.x])
+	if slots.end.y > sub.position.y:
+		out.append("出牌槽底 %.0f 压到副标题顶 %.0f" % [slots.end.y, sub.position.y])
 	if slots.end.x > pile.position.x:
 		out.append("出牌槽右 %.0f 压到牌库堆左 %.0f" % [slots.end.x, pile.position.x])
 	if pile.end.x > ACTION_LEFT:
 		out.append("牌库堆右 %.0f 压到操作面板列左 %.0f" % [pile.end.x, ACTION_LEFT])
-	# 桌面文案（TableLabel）在内容行：不压小卡行、不压牌库堆
-	var ttext := table_text_rect()
-	if not table.encloses(ttext):
-		out.append("桌面文案 %s 出了桌面底板 %s" % [str(ttext), str(table)])
-	if ttext.end.x > pile.position.x:
-		out.append("桌面文案右 %.0f 压到牌库堆左 %.0f" % [ttext.end.x, pile.position.x])
-	if ttext.end.y > slots.position.y:
-		out.append("桌面文案底 %.0f 压到出牌槽顶 %.0f" % [ttext.end.y, slots.position.y])
+	# 副标题 + chip：390..426 这一条只有 36px（小卡行底 408 → 提示条顶 426），
+	# 副标题占 410..424、chip 占 395..415，两者横向分开（320..814 / 818..870）
+	if sub.end.y > hint.position.y:
+		out.append("副标题底 %.0f 压到提示条顶 %.0f" % [sub.end.y, hint.position.y])
+	if chip.position.y < pile.end.y:
+		out.append("弃牌 chip 顶 %.0f 叠到牌库堆底 %.0f" % [chip.position.y, pile.end.y])
+	if chip.end.y > hint.position.y:
+		out.append("弃牌 chip 底 %.0f 压到提示条顶 %.0f" % [chip.end.y, hint.position.y])
+	if chip.intersects(sub):
+		out.append("弃牌 chip %s 压到副标题 %s" % [str(chip), str(sub)])
 	# ---- 状态栏三行（§9）：都在状态栏里、左到右不交叠、不顶到工具按钮簇 ----
 	var turn := status_turn_rect()
 	var owner := status_owner_rect()
