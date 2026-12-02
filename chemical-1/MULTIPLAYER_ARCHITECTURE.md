@@ -1362,4 +1362,3 @@ parts.append("logs=%d" % log_messages.size())
 1. 新事件类型要不要给声音？只在 `_note_net_event()` 的 `match` 里加，别去 `NetSession` 里加；
 2. 事件会不会在同一台机器上重复送达（重连 / 重放）？`replay_events()` 不发信号，安全；
 3. 新声音会不会每帧响？凡是挂在 `_refresh_ui` 上的都必须有令牌（参考 `note_turn`）。
-

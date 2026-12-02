@@ -2,8 +2,8 @@
 # tests/verify_direction_ring.gd
 # 出牌方向环（§7）回归锁
 #
-#   1) 几何自洽：环在桌面底板里，左右由「抽屉右沿 + 18 / 操作列左 - 24」钉死，
-#      两个极点（箭头所在处）夹在席位带底与提示条顶之间（§1 底板铺满后不再与板同心）
+#   1) 几何自洽：环 = (出牌行 ∪ 副标题行) 四边内缩 4px（§3.6-c 起是「上一手取景环」，
+#      不再是绕整张桌子的环），两个极点（箭头所在处）仍在席位带底与提示条顶之间
 #   2) 参数化：ring_point / ring_tangent 的角度语义（0° 正右、90° 正下；deg 增大 = 顺时针）
 #   3) 箭头：顺时针时右极点朝下、左极点朝上；逆时针整支反转
 #   4) 节点：DirectionRing 是 GamePage 的子节点、不吃点击、树序在牌桌框之上 / ContentLayer 之下
@@ -59,20 +59,36 @@ func _run():
 # ---------------- 1. 几何自洽 ----------------
 func _test_geometry() -> void:
 	var ring: Rect2 = LayoutScript.ring_rect()
-	var band: Rect2 = LayoutScript.board_band()
-	# §1 底板铺满后环不再与底板同心（板心 576，环被左抽屉顶到 598）：
-	# 横向由「抽屉右沿 + 18」与「操作列左 - 24」两条边钉死，圆心 / 半径按它反推
-	_check(_approx(ring.position.x, LayoutScript.LOG_LEFT + LayoutScript.LOG_W
-			+ LayoutScript.RING_LEFT_GAP),
-		"方向环左 %.0f = 抽屉右 %.0f + %.0f"
-			% [ring.position.x, LayoutScript.LOG_LEFT + LayoutScript.LOG_W,
-				LayoutScript.RING_LEFT_GAP])
-	_check(_approx(ring.end.x, LayoutScript.ACTION_LEFT - LayoutScript.RING_RIGHT_GAP),
-		"方向环右 %.0f = 操作列左 %.0f - %.0f"
-			% [ring.end.x, LayoutScript.ACTION_LEFT, LayoutScript.RING_RIGHT_GAP])
-	_check(_approx(ring.get_center().x, ring.position.x + LayoutScript.RING_RX),
-		"圆心 x %.1f = 环左 %.1f + rx %.1f（改 rx 必须同步圆心）"
-			% [ring.get_center().x, ring.position.x, LayoutScript.RING_RX])
+	# §3.6-c：环从「整桌环」改成「上一手取景环」——
+	# 四条边 = (出牌行 ∪ 副标题行) 内缩 RING_SLOT_INSET，与中央大字 / 牌行同一轴线
+	var slot: Rect2 = LayoutScript.table_slot_area()
+	var sub: Rect2 = LayoutScript.table_sub_rect()
+	var frame: Rect2 = slot.merge(sub)
+	_check(ring.is_equal_approx(frame.grow(-LayoutScript.RING_SLOT_INSET)),
+		"方向环 %s = 出牌行 + 副标题 %s 内缩 %.0f"
+			% [str(ring), str(frame), LayoutScript.RING_SLOT_INSET])
+	_check(_approx(ring.position.x, slot.position.x + LayoutScript.RING_SLOT_INSET),
+		"方向环左 %.0f = 出牌行左 %.0f + %.0f"
+			% [ring.position.x, slot.position.x, LayoutScript.RING_SLOT_INSET])
+	_check(_approx(ring.end.x, slot.end.x - LayoutScript.RING_SLOT_INSET),
+		"方向环右 %.0f = 出牌行右 %.0f - %.0f"
+			% [ring.end.x, slot.end.x, LayoutScript.RING_SLOT_INSET])
+	_check(_approx(ring.position.y, slot.position.y + LayoutScript.RING_SLOT_INSET),
+		"方向环顶 %.0f = 出牌行顶 %.0f + %.0f"
+			% [ring.position.y, slot.position.y, LayoutScript.RING_SLOT_INSET])
+	_check(_approx(ring.end.y, sub.end.y - LayoutScript.RING_SLOT_INSET),
+		"方向环底 %.0f = 副标题底 %.0f - %.0f（环把上一手整块框住）"
+			% [ring.end.y, sub.end.y, LayoutScript.RING_SLOT_INSET])
+	_check(_approx(ring.get_center().x, slot.get_center().x),
+		"环心 x %.1f = 出牌行中心 %.1f（牌落在环正中，不再偏左 31）"
+			% [ring.get_center().x, slot.get_center().x])
+	_check(_approx(ring.get_center().x, ring.position.x + LayoutScript.RING_RX)
+			and _approx(ring.get_center().y, ring.position.y + LayoutScript.RING_RY),
+		"圆心 = 环左上 + (rx %.1f, ry %.1f)（改半径必须同步圆心）"
+			% [LayoutScript.RING_RX, LayoutScript.RING_RY])
+	_check(ring.size.x < slot.size.x and ring.size.y > slot.size.y,
+		"环比出牌行窄 %.0f < %.0f、比牌行高 %.0f > %.0f（框住牌不压邻居）"
+			% [ring.size.x, slot.size.x, ring.size.y, slot.size.y])
 	# 箭头所在的左右两个极点：夹在席位卡带底 186 与提示条顶 426 之间
 	for deg in [0.0, 180.0]:
 		var p: Vector2 = LayoutScript.ring_point(deg)

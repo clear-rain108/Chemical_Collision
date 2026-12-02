@@ -416,7 +416,7 @@ tutorial · net` 的 22 个模块里（AI 策略更早拆到了 `AIPlayer.gd`）
 | motion | `ui/CardMotion.gd` | 215 | 幽灵牌飞行 / 小卡入场 / 发牌淡入（出牌 / 抽牌 / 弃牌音） |
 | hand | `ui/HandView.gd` | 1551 | 手牌渲染 / 重叠布局 + **弧形（M3）** / 悬停状态机 / 命中 / 拖拽重排 / 价态面板 / **AI 排程** / **手牌小标题张数（M5）** |
 | seats | `ui/Seats.gd` | 317 | **席位卡（§2）**：一个对手一张卡（头像 / 名字 / 手牌数 / 牌背堆 / 三枚状态徽章（无底单字）/ 行动圆点），签名缓存、只读渲染 |
-| ring | `ui/DirectionRing.gd` | 119 | **出牌方向环（M5/§7）**：椭圆虚线 + 两个箭头，纯 `_draw`，逆时针整环变橙 |
+| ring | `ui/DirectionRing.gd` | 119 | **方向环（M5/§7）**：椭圆虚线 + 两个箭头，纯 `_draw`，逆时针整环变橙；<br>§3.6-c 起是**「上一手取景环」**（324..810 × 317..422，包住出牌行 + 副标题），不再是整桌环 |
 | tool | `ui/ToolRow.gd` | 183 | 五按钮（重排 ⇅ / 音效 / 提示 / 帮助 / 退出）样式与几何归一 + `SfxBtn` 创建与同步 |
 | table | `ui/TableArea.gd` | 445 | **三行状态栏（M5/§9：回合·阶段 / 牌权 / 出牌方向）** + 桌面文案（含「（投票认定）」标记）+ 牌桌框 / 桌面小卡槽 |
 | side | `ui/SidePanels.gd` | 352 | 牌库堆 / 日志面板 / 规则提醒 / 「重排 ⇅」（`HandReorderBtn`） |
@@ -1088,7 +1088,7 @@ M1 先把「桌」画了出来（中心一小块 548×136 的面板），M3 §1 
   三块走（§3.2 起底沿到 426，正好顶到提示条）。
 - 明确不做：**弃牌堆牌面**（引擎侧没有「弃牌堆」数组，只有 §3.2 的 `discard_count` 展示计数，
   不保留牌面、不参与判定）；座位/牌权分布改由 §2 的席位卡承担，不再靠 `InfoLabel` 的玩家链文字。
-- 回归：`tests/verify_table_area.gd`（93 条）+ `tests/verify_layout.gd`（93 条，含
+- 回归：`tests/verify_table_area.gd`（119 条）+ `tests/verify_layout.gd`（96 条，含
   「底板包住四邻 / 内框在内 / 网格 7 条等分 / 逐张席位卡在内」）。
 
 ### 席位卡（M3 §2：一个对手一张卡）
@@ -1119,8 +1119,9 @@ M1 先把「桌」画了出来（中心一小块 548×136 的面板），M3 §1 
   `"seat|name|hand|badges|active"`，与上次相同就一个节点都不碰。AI 每手都走
   `_refresh_ui()`，重建节点会让行动圆点闪烁、也让 tween 白跑。
 - **树序**：`SeatLayer` 是 `GamePage` 的直接子节点，位置在 `TableFrame` / `DirectionRing`
-  之后、`ContentLayer` 之前 —— 卡要压住方向环顶部的虚线，但抽屉展开（`ContentLayer`
-  里的日志面板）要能盖住卡。层自身 `mouse_filter = IGNORE`，卡也不吃点击（纯展示）。
+  之后、`ContentLayer` 之前 —— 抽屉展开（`ContentLayer` 里的日志面板）要能盖住卡；
+  §3.6-c 把环缩到中央（317..422）之后席位卡与环已不再相交，这条树序仍然保留
+  （换布局时「谁盖谁」不许反过来）。层自身 `mouse_filter = IGNORE`，卡也不吃点击（纯展示）。
 - **谁不出卡**：本地视角座位不出（手牌带已经代表「我」）。单机取第一个非 AI 座位；
   联机取 `NetSession.my_seat`，观战（−1）时所有座位都出卡。
 - **`InfoLabel` 保留但隐藏**：文本仍由 `TableArea` 写（`verify_game_mode` 读它做数据断言），

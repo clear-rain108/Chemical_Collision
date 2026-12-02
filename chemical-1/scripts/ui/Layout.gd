@@ -69,19 +69,18 @@ const STATUS_OWNER_W := 330.0        # 13 号字最宽一条（4 字名 + 人机
 const STATUS_DIR_GAP := 14.0         # 「牌权」与「出牌方向」之间的间距
 const STATUS_DIR_W := 260.0
 
-# ---- 出牌方向环（§7）----
-# 环是「这张桌子」本身的方向指示：椭圆虚线 + 两个箭头，逆时针时整环变橙。
-# 横向被两条邻居钉死：左沿 = 日志抽屉右沿 312 + 18 = 330，右沿 = 操作面板列左 890 - 24 = 866；
-# 圆心与半径由这两条边反推（rx = (866 - 330) / 2 = 268，cx = 330 + 268 = 598）。
-# §1 底板铺满后圆心不再是「牌桌框中心」（现在是 576）—— 这 536px 空隙才是环唯一的家，
-# 所以环故意偏右 22px；下面的断言按「左右边距」校验，而不是按同心。
-# 纵向 190..374：两个极点（箭头所在处，y = 282）都停在席位卡带底 186 之下，
-# 不会被席位卡压住；下半圈压到桌面上的部分由 ContentLayer 里的小卡盖住。
-const RING_LEFT_GAP := 18.0          # 环左沿与日志抽屉右沿的距离
-const RING_RIGHT_GAP := 24.0         # 环右沿与操作面板列左沿的距离
-const RING_RX := 268.0               # = (ACTION_LEFT - RING_RIGHT_GAP - LOG_RIGHT - RING_LEFT_GAP) / 2
-const RING_RY := 92.0
-const RING_CENTER := Vector2(598.0, 282.0)   # x = LOG_RIGHT + RING_LEFT_GAP + RING_RX
+# ---- 出牌方向环（§7；§3.6-c 起是「上一手取景环」）----
+# 环不再绕整张桌子，而是**框住中央那一手**：与出牌行 / 大字 / 副标题同一轴线，
+# 「上一手」看起来就被环托在焦点上。四条边 = (出牌行 ∪ 副标题行) 内缩 RING_SLOT_INSET：
+#   横向 320..814 → 324..810（rx = 243，cx = 567 = 出牌行中心）；
+#   纵向 313..426（出牌槽 313..403 + 副标题 403..426）→ 317..422（ry = 52.5，cy = 369.5）。
+# 弧顶 317 在席位带底 186 之下、弧底 422 在提示条顶 426 之上，整环仍在底板里。
+# 旧值是「避日志抽屉 312 / 避操作列 890」反推的整桌环（598,282 / 268 / 92）——
+# 那个环与出牌行毫无几何关系，牌看上去浮在环的左上方（偏左 31、偏上 76）。
+const RING_SLOT_INSET := 4.0         # 环 = (出牌行 ∪ 副标题行) 四边各内缩 4px
+const RING_RX := 243.0               # = (出牌行宽 494 - 2 × 4) / 2
+const RING_RY := 52.5                # = (纵向 313..426 共 113 - 2 × 4) / 2
+const RING_CENTER := Vector2(567.0, 369.5)   # = 出牌行中心 x / 环 317..422 的中线
 const RING_ARROW_LEN := 15.0         # 箭头长度（沿切线方向）
 const RING_ARROW_HALF_W := 7.5       # 箭头半宽
 
@@ -678,23 +677,26 @@ static func band_violations() -> Array:
 		out.append("状态栏第一行底 %.0f 压到牌权行顶 %.0f" % [turn.end.y, owner.position.y])
 	if owner.end.x > dir.position.x:
 		out.append("牌权行右 %.0f 压到出牌方向左 %.0f" % [owner.end.x, dir.position.x])
-	# ---- 出牌方向环（§7）：环在底板里，左右由抽屉 / 操作列钉死，纵向让开席位带 ----
+	# ---- 出牌方向环（§7 / §3.6-c）：环 = 上一手的取景框 ----
+	# 三条规矩：① 环在底板内；② 环 = (出牌行 ∪ 副标题行) 四边内缩 RING_SLOT_INSET
+	# （牌必须落在环里，环也不许爬到提示条上）；③ 圆心 / 半径与四条边自洽。
 	var ring := ring_rect()
 	if not table.encloses(ring):
 		out.append("方向环 %s 不在桌面底板 %s 内" % [str(ring), str(table)])
-	if not is_equal_approx(ring.position.x, LOG_LEFT + LOG_W + RING_LEFT_GAP):
-		out.append("方向环左 %.0f ≠ 日志抽屉右 %.0f + %.0f"
-			% [ring.position.x, LOG_LEFT + LOG_W, RING_LEFT_GAP])
-	if not is_equal_approx(ring.end.x, ACTION_LEFT - RING_RIGHT_GAP):
-		out.append("方向环右 %.0f ≠ 操作面板列左 %.0f - %.0f"
-			% [ring.end.x, ACTION_LEFT, RING_RIGHT_GAP])
-	# 圆心 / 半径必须与这两条边自洽（只改 RING_RX 不同步圆心就会错位）
+	var ring_frame: Rect2 = table_slot_area().merge(table_sub_rect())
+	var ring_want: Rect2 = ring_frame.grow(-RING_SLOT_INSET)
+	if not ring.is_equal_approx(ring_want):
+		out.append("方向环 %s ≠ 出牌行 + 副标题 %s 内缩 %.0f（应为 %s）"
+			% [str(ring), str(ring_frame), RING_SLOT_INSET, str(ring_want)])
 	if not is_equal_approx(RING_CENTER.x, ring.position.x + RING_RX):
 		out.append("方向环圆心 x %.0f ≠ 左沿 %.0f + rx %.0f"
 			% [RING_CENTER.x, ring.position.x, RING_RX])
-	if ring.end.y > HINT_BOTTOM - HINT_H:
+	if not is_equal_approx(RING_CENTER.y, ring.position.y + RING_RY):
+		out.append("方向环圆心 y %.0f ≠ 顶 %.0f + ry %.0f"
+			% [RING_CENTER.y, ring.position.y, RING_RY])
+	if ring.end.y >= HINT_BOTTOM - HINT_H:
 		out.append("方向环底 %.0f 压到提示条顶 %.0f" % [ring.end.y, HINT_BOTTOM - HINT_H])
-	if ring.position.y < SEAT_BAND_BOTTOM:
+	if ring.position.y <= SEAT_BAND_BOTTOM:
 		out.append("方向环顶 %.0f 顶到席位卡带底 %.0f" % [ring.position.y, SEAT_BAND_BOTTOM])
 	# 两个极点（箭头所在处）落在席位卡带之下、提示条之上，箭头才不会被盖住
 	for deg in [0.0, 180.0]:
