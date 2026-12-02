@@ -262,6 +262,21 @@ func _test_flow() -> void:
 		"默认参数 = phase 0（旧断言不受影响）")
 	# 光点数量固定（绘制里不随帧增删）
 	_check(ring.dot_count() == 10, "流动光点 10 个（实际 %d）" % ring.dot_count())
+	# 光点流向与虚线同向（旧实现把 dir 乘了两次，逆时针时光点会倒着流）
+	ring.set_phase_deg(100.0)
+	_check(_approx(ring.dot_head_deg(), 100.0),
+		"顺时针：光点头 = 相位 100（实际 %.1f）" % ring.dot_head_deg())
+	_check(_approx(ring.dot_tail_deg(1), 93.0),
+		"顺时针：尾巴退到 93（100 − 7，落在行进方向反面）")
+	scene.game_manager.direction_clockwise = false
+	scene.call("_update_direction_ring")
+	ring.set_phase_deg(100.0)
+	_check(_approx(ring.dot_head_deg(), 100.0),
+		"逆时针：光点头仍是相位 100（不是 −100，方向没被乘两次）")
+	_check(_approx(ring.dot_tail_deg(1), 107.0),
+		"逆时针：尾巴在 107（100 + 7，与虚线同向后退）")
+	scene.game_manager.direction_clockwise = true
+	scene.call("_update_direction_ring")
 
 
 # ---------------- 7. 教程期间让位 ----------------

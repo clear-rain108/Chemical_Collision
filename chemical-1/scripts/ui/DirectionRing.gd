@@ -106,6 +106,18 @@ func dot_count() -> int:
 	return RING_DOT_COUNT
 
 
+# 光点头部角度 = 相位本身：逆时针时 tick 让 _phase 减小，光点自然跟着往回走。
+# （旧写法 `head = _phase * dir` 把方向乘了两次 —— 逆时针时光点与虚线反向流动。）
+func dot_head_deg() -> float:
+	return _phase
+
+
+# 尾迹第 k 个点的角度：落在「行进方向的反面」（顺时针往小角度退、逆时针往大角度退）
+func dot_tail_deg(k: int) -> float:
+	var dir: float = 1.0 if _clockwise else -1.0
+	return _phase - dir * RING_TAIL_STEP_DEG * float(k)
+
+
 # 测试用：把相位摆到指定角度（不重画，便于断言与截图）
 func set_phase_deg(deg: float) -> void:
 	_phase = fposmod(deg, 360.0)
@@ -137,15 +149,14 @@ func _on_draw() -> void:
 		return
 	var col: Color = RING_COLOR_CW if _clockwise else RING_COLOR_CCW
 	var origin: Vector2 = node.position
-	var dir: float = 1.0 if _clockwise else -1.0
 	# 虚线整体按相位旋转 —— 相位一动，整圈虚线就在往前爬
 	for span in LayoutScript.ring_dash_spans(RING_DASH_COUNT, 0.55, _phase):
 		_draw_arc(origin, span.x, span.y, col)
 	# 流动光点（§3.6-b）：头点在相位处，尾迹落在「行进方向的反面」，逐格变暗变小。
-	# 有这一串点，「往哪边走」不用读状态栏那一行字。
-	var head: float = _phase * dir
+	# 有这一串点，「往哪边走」不用读状态栏那一行字。流向只由相位决定（相位自己带符号），
+	# 这里绝不能再乘一次 dir，否则逆时针时光点会与虚线反向。
 	for k in range(RING_DOT_COUNT):
-		var deg: float = head - dir * RING_TAIL_STEP_DEG * float(k)
+		var deg: float = dot_tail_deg(k)
 		var fade: float = pow(RING_DOT_FADE, float(k))
 		var r: float = RING_DOT_R * (1.0 - 0.6 * float(k) / float(maxi(1, RING_DOT_COUNT - 1)))
 		node.draw_circle(LayoutScript.ring_point(deg) - origin, r,

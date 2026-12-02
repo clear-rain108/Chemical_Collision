@@ -262,7 +262,7 @@ DirectionRing.RING_FLOW_DEG_PER_SEC = 55.0   RING_DOT_COUNT = 10   RING_DOT_R = 
 tick(delta)：_phase = fposmod(_phase + delta × 55 × (cw ? +1 : −1), 360)
 _on_draw：56 段虚线（带相位）+ 10 个渐隐光点（头 r 3.5 → 尾 r 1.4）+ 箭头按相位呼吸
 GameUI._process：game_page.visible ∧ node.visible → ui_ring.tick(delta)
-verify_direction_ring：45 → 55 条（新增 10 条流动断言）
+verify_direction_ring：45 → 59 条（45 → 55 是流动段；+4 条是「光点流向 = 虚线流向」的修复回归）
 ```
 
 **c. 居中（把「整桌环」改成「上一手取景环」）—— ✅ 已落地（2026-12-02）**
@@ -389,4 +389,5 @@ UITheme：删 seat_badge_cooling / passed / chain 三个 kind（原地留一行�
 | 2026-12-02 | §3.6-c 落地：方向环从整桌环 **330..866 × 190..374 → 取景环 324..810 × 317..422**（中心 (567,369.5)、rx 243 / ry 52.5）；<br>`RING_LEFT_GAP / RING_RIGHT_GAP` → `RING_SLOT_INSET = 4`；`band_violations` 三条改写（环 = 出牌行 ∪ 副标题内缩 4）；<br>`verify_direction_ring` **40 → 45 条**；全量 **62/62** |
 | 2026-12-02 | §3.6-b 落地：方向环**会流动** —— `tick(delta)` 相位 55°/s（一圈 ≈6.5s，逆时针反向）+ 10 个渐隐光点 + 箭头亮度呼吸；<br>`Layout.ring_dash_spans()` 新增 `phase_deg`（默认 0，旧断言不动）；`GameUI._process` 仅在「游戏页 + 环」可见时调用；<br>`verify_direction_ring` **45 → 55 条**；全量 **62/62** |
 | 2026-12-02 | §3.6-a 落地：席位卡**围坐** —— `Layout.seat_poses()`（中间抬 6 / 左 +2°、中 0°、右 −2°）+ `seat_aabb()`（绕中心旋转外包框）；<br>`SEAT_TOP_Y` **82 → 78**（给斜卡 AABB 让 4px，62..186 的带里余量恰好够）；`Seats._build_card` 改读 pose、`pivot_offset = size · 0.5`；4~7 张紧凑卡只倾斜 ±1.5° 不抬升；<br>`band_violations` 新增「旋转后 AABB 在带内 / 板内」四条；`verify_seats` **84 → 103 条**；全量 **62/62** |
+| 2026-12-02 | §3.6-b 修复：光点头角原写 `head = _phase * dir`，把方向乘了两次 —— **逆时针时光点与虚线反向流动**。改为 `dot_head_deg() = _phase`、`dot_tail_deg(k) = _phase − dir·7·k`，流向只由相位符号决定；<br>`verify_direction_ring` **55 → 59 条**（顺 / 逆各两条流向断言）；全量 **62/62** |
 
