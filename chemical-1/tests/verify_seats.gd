@@ -4,6 +4,8 @@
 #
 #   1) 几何：seat_rects() 三档（1~3 张大卡 / 4 张紧凑一行 / 5~7 张加第二行），
 #      张张落在 16..824 × 62..186 自由带里，第二行让开日志抽屉
+#   1b) 围坐姿态（§3.6-a）：seat_poses() 中间那张抬高 6 + 左右各内倾 2°，
+#      旋转后的 AABB 仍在 68..186 里；紧凑卡只倾斜不抬升；卡节点 pivot 在中心
 #   2) 卡内几何：seat_metrics() 的头像 / 名字 / 手牌数 / 牌背堆 / 圆点都在卡内，
 #      紧凑卡按高度等比缩放（0.75）且字号有下限
 #   3) 节点：SeatLayer 挂在 GamePage 上、不吃点击、树序在牌桌框 / 方向环之后、
@@ -52,6 +54,7 @@ func _run():
 	await process_frame
 
 	_test_geometry()
+	_test_poses()
 	_test_metrics()
 	_test_node()
 	await _test_live()
@@ -71,7 +74,7 @@ func _run():
 func _test_geometry() -> void:
 	_check(LayoutScript.seat_rects(0).is_empty(), "0 个人机 → 不画卡")
 	var one: Array = LayoutScript.seat_rects(1)
-	_check(one.size() == 1 and one[0] == Rect2(44, 82, 220, 104),
+	_check(one.size() == 1 and one[0] == Rect2(44, 78, 220, 104),
 		"1 个人机 → v7 左列大卡 %s" % str(one[0] if one.size() == 1 else "无"))
 	var two: Array = LayoutScript.seat_rects(2)
 	_check(two.size() == 2, "2 个人机 → 2 张卡")
@@ -87,7 +90,7 @@ func _test_geometry() -> void:
 	if three.size() == 3:
 		var big_ok := true
 		for r in three:
-			if r.size != Vector2(220, 104) or not _approx(r.position.y, 82.0):
+			if r.size != Vector2(220, 104) or not _approx(r.position.y, 78.0):
 				big_ok = false
 		_check(big_ok, "4 人局：3 张仍是 220×104 大卡（不缩水）")
 		_check(_approx(three[0].position.x, 44.0) and _approx(three[1].position.x, 320.0)
@@ -135,6 +138,77 @@ func _test_geometry() -> void:
 	_check(_approx(band.position.y, 62.0) and _approx(band.end.y, 186.0)
 			and _approx(band.end.x, 824.0),
 		"席位带 = 16..824 × 62..186（实际 %s）" % str(band))
+
+
+# ---------------- 1b. 围坐姿态（§3.6-a） ----------------
+func _test_poses() -> void:
+	_check(LayoutScript.seat_poses(0).is_empty(), "0 个人机 → 没有姿态")
+	var one: Array = LayoutScript.seat_poses(1)
+	_check(one.size() == 1 and _approx(float(one[0]["rot_deg"]), 0.0)
+			and Rect2(one[0]["rect"]) == LayoutScript.seat_rects(1)[0],
+		"1 张：不抬不斜（单人不排弧）")
+	var two: Array = LayoutScript.seat_poses(2)
+	_check(two.size() == 2
+			and _approx(float(two[0]["rot_deg"]), LayoutScript.SEAT_TILT_DEG)
+			and _approx(float(two[1]["rot_deg"]), -LayoutScript.SEAT_TILT_DEG),
+		"2 张：左 +%.1f° / 右 −%.1f°（都朝桌心）"
+			% [LayoutScript.SEAT_TILT_DEG, LayoutScript.SEAT_TILT_DEG])
+	var three: Array = LayoutScript.seat_poses(3)
+	_check(three.size() == 3, "3 张：seat_poses 也是 3 张（实际 %d）" % three.size())
+	if three.size() == 3:
+		var base_y: float = LayoutScript.seat_rects(3)[0].position.y
+		_check(_approx(float(three[0]["rot_deg"]), LayoutScript.SEAT_TILT_DEG)
+				and _approx(float(three[1]["rot_deg"]), 0.0)
+				and _approx(float(three[2]["rot_deg"]), -LayoutScript.SEAT_TILT_DEG),
+			"3 张：左 +2° / 中 0° / 右 −2°（中卡正对桌心）")
+		_check(_approx(float(three[0]["rect"].position.y), base_y)
+				and _approx(float(three[1]["rect"].position.y), base_y - LayoutScript.SEAT_ARC_LIFT)
+				and _approx(float(three[2]["rect"].position.y), base_y),
+			"3 张：只有中间那张抬 %.0f（两端不动 = 浅弧）" % LayoutScript.SEAT_ARC_LIFT)
+		_check(_approx(float(three[1]["rect"].position.y), 72.0),
+			"中卡 y = 72（%0.0f），AABB 顶 68.1 仍在底板 68 内"
+				% float(three[1]["rect"].position.y))
+		# 斜卡的四个角也得在席位带里（AABB 判定）
+		var aabb_ok := true
+		var aabb_msg := ""
+		for i in range(3):
+			var box: Rect2 = LayoutScript.seat_aabb(three[i]["rect"], float(three[i]["rot_deg"]))
+			if box.position.y < 68.0 or box.end.y > 186.0:
+				aabb_ok = false
+				aabb_msg = "第 %d 张 AABB y %.1f..%.1f" % [i + 1, box.position.y, box.end.y]
+		_check(aabb_ok, "3 张：旋转后的 AABB 都在 68..186 里 %s" % aabb_msg)
+	# 紧凑布局：只倾斜不抬升（第一行顶 72 已贴底板，再抬就出板）
+	for n in [4, 5, 7]:
+		var poses: Array = LayoutScript.seat_poses(n)
+		var base: Array = LayoutScript.seat_rects(n)
+		var same_y := true
+		var tilted := true
+		for i in range(poses.size()):
+			var r: Rect2 = poses[i]["rect"]
+			if not _approx(r.position.y, base[i].position.y) \
+					or not _approx(r.position.x, base[i].position.x):
+				same_y = false
+			if absf(float(poses[i]["rot_deg"])) > LayoutScript.SEAT_COMPACT_TILT + 0.01:
+				tilted = false
+		_check(same_y, "%d 张紧凑卡：不抬升、不挪位（两行布局的弧会断）" % n)
+		_check(tilted, "%d 张紧凑卡：内倾不超过 ±%.1f°"
+			% [n, LayoutScript.SEAT_COMPACT_TILT])
+	# 每行两端的内倾方向：最左正、最右负（行内只有 1 张时不斜）
+	var p4: Array = LayoutScript.seat_poses(4)
+	_check(_approx(float(p4[0]["rot_deg"]), LayoutScript.SEAT_COMPACT_TILT)
+			and _approx(float(p4[3]["rot_deg"]), -LayoutScript.SEAT_COMPACT_TILT),
+		"4 张：左端 +%.1f° / 右端 −%.1f°"
+			% [LayoutScript.SEAT_COMPACT_TILT, LayoutScript.SEAT_COMPACT_TILT])
+	_check(_approx(float(LayoutScript.seat_poses(5)[4]["rot_deg"]), 0.0),
+		"5 张：第二行只有一张 → 不斜")
+	# 5 张起第二行也在 AABB 里（x 不越 824、底不越 466）
+	var many: Array = LayoutScript.seat_poses(7)
+	var row2_ok := true
+	for i in range(4, many.size()):
+		var box: Rect2 = LayoutScript.seat_aabb(many[i]["rect"], float(many[i]["rot_deg"]))
+		if box.end.x > 824.0 or box.end.y > 466.0 or box.position.x < 16.0:
+			row2_ok = false
+	_check(row2_ok, "7 张：第二行旋转后 x ∈ 16..824、y 底 ≤ 466")
 
 
 # ---------------- 2. 卡内几何 ----------------
@@ -185,7 +259,7 @@ func _test_node() -> void:
 		"画在牌桌框之上（index %d > %d）" % [node.get_index(), frame.get_index()])
 	var ring: Control = scene.ui_ring.node
 	_check(ring != null and node.get_index() > ring.get_index(),
-		"画在方向环之上（index %d > %d）—— 卡要压住环的虚线"
+		"画在方向环之上（index %d > %d）—— 树序保持不变（§3.6-c 后两者几何上已不相交）"
 			% [node.get_index(), ring.get_index()])
 	var cl = scene._layer(0)
 	_check(cl != null and node.get_index() < cl.get_index(),
@@ -238,13 +312,24 @@ func _test_live() -> void:
 			counts_ok = false
 	_check(names_ok, "每张卡的名字 = 该座位 player_name")
 	_check(counts_ok, "每张卡的手牌数跟 get_hand_count() 走")
-	# 卡位与 Layout 一致
-	var rects: Array = LayoutScript.seat_rects(scene.ui_seats.card_count())
+	# 卡位与 Layout 一致（§3.6-a 起用 seat_poses：中间那张会抬高，位置以 pose 为准）
+	var poses: Array = LayoutScript.seat_poses(scene.ui_seats.card_count())
 	var placed_ok := true
+	var rot_ok := true
+	var pivot_ok := true
 	for i in range(scene.ui_seats.card_count()):
-		if _rect(scene.ui_seats.cards[i]) != rects[i]:
+		var card = scene.ui_seats.cards[i]
+		if _rect(card) != Rect2(poses[i]["rect"]):
 			placed_ok = false
-	_check(placed_ok, "每张卡都落在 Layout.seat_rects(%d) 上" % rects.size())
+		if not _approx(card.rotation_degrees, float(poses[i]["rot_deg"])):
+			rot_ok = false
+		if card.pivot_offset != card.size * 0.5:
+			pivot_ok = false
+	_check(placed_ok, "每张卡都落在 Layout.seat_poses(%d) 的 rect 上" % poses.size())
+	if not poses.is_empty():
+		_check(rot_ok, "每张卡的角度 = seat_poses() 的 rot_deg（%.1f°）"
+			% float(poses[0]["rot_deg"]))
+	_check(pivot_ok, "旋转支点在卡中心（pivot_offset = size/2，不然会绕左上角甩出去）")
 
 
 # ---------------- 5. 当前行动者跟着换 ----------------

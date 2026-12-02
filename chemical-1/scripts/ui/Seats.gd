@@ -14,7 +14,8 @@
 #      更不许进 state_hash / 快照（席位卡是纯表现层）。
 #   2) **按内容签名复用**：签名 = 名字|手牌数|徽章|是否行动者。AI 每手都会走
 #      _refresh_ui()，不去重的话每回合都要重建一堆节点（牌背 ×4 + 徽章 ×3）。
-#   3) **几何只有一处真源**：卡位 Layout.seat_rects()，卡内 Layout.seat_metrics()。
+#   3) **几何只有一处真源**：卡位 Layout.seat_poses()（= seat_rects() 的矩形
+#      + §3.6-a 的浅弧抬升与内倾角），卡内 Layout.seat_metrics()。
 #
 # 玩家自己不出卡（手牌带 + 「我的手牌:」小标题已经是「我」的显示位）；
 # 单机固定坐 0 号，联机取 net_session.my_seat（观战 = -1 → 全场都画）。
@@ -56,7 +57,8 @@ func build() -> Control:
 	c.position = Vector2.ZERO
 	c.size = Vector2(LayoutScript.CANVAS_W, LayoutScript.CANVAS_H)
 	_ui.game_page.add_child(c)
-	# 树序：牌桌框 / 方向环之后（卡要压住环压过来的那一段虚线），
+	# 树序：牌桌框 / 方向环之后（§3.6-c 把环缩到中央 317..422 之后两者已不相交，
+	# 这条顺序保留是为了换布局时「谁盖谁」不反过来），
 	# ContentLayer 之前（日志抽屉 / 桌面小卡 / 手牌都在 ContentLayer 里，
 	# 抽屉一展开要能盖住席位卡）。
 	var idx: int = _ui.game_page.get_child_count() - 1
@@ -84,9 +86,9 @@ func refresh() -> void:
 	# 张数变了才重建节点；张数没变只改文字 / 徽章 / 描边（AI 每手都会走这里）
 	if cards.size() != seats.size():
 		_clear()
-		var rects: Array = LayoutScript.seat_rects(seats.size())
+		var poses: Array = LayoutScript.seat_poses(seats.size())
 		for i in range(seats.size()):
-			cards.append(_build_card(rects[i]))
+			cards.append(_build_card(poses[i]))
 	_seats = seats
 	_sig = sig
 	for i in range(cards.size()):
@@ -160,13 +162,19 @@ func _badge_indices(gm, seat: int) -> Array:
 
 # -------- 建卡 --------
 
-func _build_card(r: Rect2) -> Panel:
+func _build_card(pose: Dictionary) -> Panel:
+	var r: Rect2 = pose["rect"]
 	var card := Panel.new()
 	card.name = "SeatCard"
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_theme_stylebox_override("panel", _ui._panel_style_template("seat_card"))
 	card.position = r.position
 	card.size = r.size
+	# §3.6-a 围坐：绕卡中心内倾（左 +、右 −），卡面朝桌心。pivot 必须先设成中心，
+	# 否则默认 pivot = (0,0) 会绕左上角甩出半张卡。子节点用「未旋转」的局部坐标摆，
+	# 跟着父节点一起转，不需要各自改偏移。
+	card.pivot_offset = r.size * 0.5
+	card.rotation_degrees = float(pose["rot_deg"])
 	node.add_child(card)
 	var m: Dictionary = LayoutScript.seat_metrics(r)
 

@@ -88,7 +88,7 @@ const RING_ARROW_HALF_W := 7.5       # 箭头半宽
 # 每个对手一张卡，围在桌面上半圈；玩家自己不出卡（手牌带已经是「我」的显示位）。
 # 可用的只有 62..186 这一条带 —— 上让状态栏，下让日志抽屉（顶 186）与教程文本（186..284），
 # 横向 16..824 右让警告 toast（824..1136）。所以规则是：
-#   · 1~3 个人机（3~4 人局）：v7 原尺寸的大卡 220×104，y = 82
+#   · 1~3 个人机（3~4 人局）：v7 原尺寸的大卡 220×104，y = 78
 #       1 人 → 44；2 人 → 44 / 596（v7 原坐标，< 824）；
 #       3 人 → 44 / 320 / 596（在 44..816 里均分，间距 56）；
 #   · 4~7 个人机：压成 168×78，一行最多 4 张，按可用宽度均分（44..816）；
@@ -102,7 +102,16 @@ const SEAT_W := 220.0
 const SEAT_H := 104.0
 const SEAT_LEFT_X := 44.0
 const SEAT_RIGHT_X := 596.0          # 596 + 220 = 816 < 824（警告 toast 左沿）
-const SEAT_TOP_Y := 82.0
+const SEAT_TOP_Y := 78.0             # 82 → 78（§3.6-a：给旋转后的 AABB 让 4px）
+# ---- 围坐姿态（§3.6-a）----
+# 玩家自己坐在下方（手牌带），对手卡沿桌面**上沿排成一道浅弧**、卡面朝向桌心：
+# 中间那张抬高 SEAT_ARC_LIFT（弧顶），两侧各内倾 SEAT_TILT_DEG（左 +、右 −）。
+# 弧高只有 6 是被余量卡死的：带 62..186 里卡高 104，旋转 2° 后上下各外扩
+# (w·sinθ + h·cosθ − h)/2 ≈ 2.9px；中间卡抬到 72 时 AABB 顶 68.1（底板顶 68），
+# 抬 10 就会顶出底板 —— 视觉上「弧」靠 6px 抬升 + 2° 内倾一起表达，够读出来。
+const SEAT_ARC_LIFT := 6.0
+const SEAT_TILT_DEG := 2.0
+const SEAT_COMPACT_TILT := 1.5       # 4~7 张的紧凑卡：同一姿态等比收敛（第二行不越界）
 const SEAT_THREE_X := [SEAT_LEFT_X, 320.0, SEAT_RIGHT_X]   # 3 张时均分：44..816，间距 56
 const SEAT_BIG_MAX := 3                # 1~3 张：大卡；4 张起压小
 const SEAT_COMPACT_W := 168.0
@@ -382,6 +391,64 @@ static func seat_rects(n: int) -> Array:
 			out.append(Rect2(SEAT_COMPACT_ROW2_X + step2 * float(i - row1),
 				SEAT_COMPACT_ROW2_Y, SEAT_COMPACT_W, SEAT_COMPACT_H))
 	return out
+
+
+# §3.6-a 围坐姿态：每张卡的「未旋转矩形 + 绕中心旋转角」。
+# seat_rects() 的返回值语义**不动**（仍是轴对齐矩形，band_violations / 旧测试照旧），
+# 这里只多给一个角度与抬升后的位置。规则：
+#   · 1 张：正中偏左，不倾斜（只有一个对手，没有「一排」可弧）；
+#   · 2~3 张大卡：t = i/(n−1) ∈ [0,1]，抬升 = ARC_LIFT·(1 − (2t−1)²)（两端 0、中间满高），
+#     倾斜 = TILT_DEG·(1 − 2t)（左 +2°、中间 0°、右 −2°，都朝桌心内倾）；
+#   · 4~7 张紧凑卡：两行布局，弧会在第二行断掉，所以不做抬升，只保留等比收敛的
+#     一半倾斜（SEAT_COMPACT_TILT，按行内 t 算）；第一行顶 72 已贴底板顶 68，
+#     再抬就出板，第二行 158..236 也要守住带底 186 的观感。
+static func seat_poses(n: int) -> Array:
+	var rects: Array = seat_rects(n)
+	var out: Array = []
+	var count: int = rects.size()
+	if count == 0:
+		return out
+	if count == 1:
+		out.append({"rect": rects[0], "rot_deg": 0.0})
+		return out
+	if count <= SEAT_BIG_MAX:
+		for i in range(count):
+			out.append(_seat_pose_of(rects, i, count, SEAT_ARC_LIFT, SEAT_TILT_DEG))
+		return out
+	# 紧凑卡：按「所在行」分段做弧（第一行 0..row1-1，第二行 row1..total-1）
+	var row1: int = mini(count, SEAT_COMPACT_PER_ROW)
+	for i in range(count):
+		var row_start: int = 0 if i < row1 else row1
+		var row_end: int = row1 if i < row1 else count
+		var row_count: int = row_end - row_start
+		if row_count <= 1:
+			out.append({"rect": rects[i], "rot_deg": 0.0})
+		else:
+			out.append(_seat_pose_of(rects.slice(row_start, row_end),
+				i - row_start, row_count, 0.0, SEAT_COMPACT_TILT))
+	return out
+
+
+# 一行里的第 i 张（共 count 张）的姿态：浅弧抬升 + 朝桌心内倾
+static func _seat_pose_of(rects: Array, i: int, count: int,
+		lift: float, tilt: float) -> Dictionary:
+	var r: Rect2 = rects[i]
+	var t: float = float(i) / float(count - 1)          # 0（最左）.. 1（最右）
+	var arc: float = lift * (1.0 - pow(2.0 * t - 1.0, 2.0))
+	return {
+		"rect": Rect2(r.position.x, r.position.y - arc, r.size.x, r.size.y),
+		"rot_deg": tilt * (1.0 - 2.0 * t),              # 左 +、右 −
+	}
+
+
+# 旋转后的轴对齐外包框（绕矩形中心旋转）—— 判「卡有没有出带」必须用它，
+# 因为卡是斜的：未旋转矩形在带内 ≠ 斜卡的四个角还在带内。
+static func seat_aabb(r: Rect2, rot_deg: float) -> Rect2:
+	var c: Vector2 = r.get_center()
+	var a: float = deg_to_rad(rot_deg)
+	var hw: float = absf(cos(a)) * r.size.x * 0.5 + absf(sin(a)) * r.size.y * 0.5
+	var hh: float = absf(sin(a)) * r.size.x * 0.5 + absf(cos(a)) * r.size.y * 0.5
+	return Rect2(c - Vector2(hw, hh), Vector2(hw, hh) * 2.0)
 
 
 # 一行 count 张紧凑卡从 x0 排到 SEAT_COMPACT_RIGHT 的步距（count = 1 时无步距）
@@ -734,7 +801,8 @@ static func band_violations() -> Array:
 					% [i + 1, sr.end.y, SEAT_BAND_BOTTOM])
 			if sr.intersects(hint_strip()):
 				out.append("席位卡 #%d %s 压到提示条" % [i + 1, str(sr)])
-			# §1 起席位卡坐在桌面底板上（底板顶 68）：大卡 82 / 紧凑卡 72 都在板内
+			# §1 起席位卡坐在桌面底板上（底板顶 68）：大卡 78 / 紧凑卡 72 都在板内
+			# （斜卡的角由上面的 AABB 检查兜住）
 			if sr.position.y < TABLE_TOP or sr.end.y > TABLE_BOTTOM:
 				out.append("席位卡 #%d y %.0f..%.0f 出了桌面底板 %.0f..%.0f"
 					% [i + 1, sr.position.y, sr.end.y, TABLE_TOP, TABLE_BOTTOM])
@@ -743,6 +811,24 @@ static func band_violations() -> Array:
 			if seats[i].position.x < LOG_LEFT + LOG_W:
 				out.append("席位卡 #%d x %.0f 压到日志抽屉右 %.0f"
 					% [i + 1, seats[i].position.x, LOG_LEFT + LOG_W])
+	# §3.6-a 围坐：卡是斜的（绕中心转 ±2° / ±1.5°），「在带内、在板内」必须量 AABB，
+	# 否则斜出去的卡角会悄悄压到桌面底板边缘 / 教程文本上。
+	for n in [1, 2, 3, 4, 5, 6, 7]:
+		var poses := seat_poses(n)
+		for i in range(poses.size()):
+			var box := seat_aabb(poses[i]["rect"], float(poses[i]["rot_deg"]))
+			if box.position.x < SEAT_BAND_LEFT or box.end.x > SEAT_BAND_RIGHT:
+				out.append("席位卡 #%d 旋转后 x %.0f..%.0f 出了 16..824"
+					% [i + 1, box.position.x, box.end.x])
+			if box.position.y < TABLE_TOP:
+				out.append("席位卡 #%d 旋转后顶 %.0f 顶出桌面底板顶 %.0f"
+					% [i + 1, box.position.y, TABLE_TOP])
+			if box.end.y > TABLE_BOTTOM:
+				out.append("席位卡 #%d 旋转后底 %.0f 出了桌面底板底 %.0f"
+					% [i + 1, box.end.y, TABLE_BOTTOM])
+			if i < SEAT_COMPACT_PER_ROW and box.end.y > SEAT_BAND_BOTTOM:
+				out.append("席位卡 #%d 旋转后底 %.0f 压到抽屉 / 教程文本顶 %.0f"
+					% [i + 1, box.end.y, SEAT_BAND_BOTTOM])
 	# 1~3 张大卡不许压教程文本带（第零关就是 3 人局 = 2 个人机）
 	for n in [1, 2, 3]:
 		for sr in seat_rects(n):
