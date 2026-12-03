@@ -17,7 +17,7 @@
 #   y  82 .. 452   内层虚线框  （底板内缩 14 + 8 列周期表网格，纯装饰、不吃点击）
 #   y 186 .. 284   教程文本    （TutorialLabel，画在底板之上）
 #   y 186 .. 238   模式窄条    （右栏常驻：特殊模式差异 / 补充规则四项；教程局隐藏）
-#   y 290 .. 404   中央内容    （标题文案 + 出牌槽 + 牌库堆；左让抽屉、右让操作面板列）
+#   y 287 .. 400   中央内容    （出牌槽 + 副标题 + 牌库堆；左让抽屉、右让操作面板列）
 #   y 426 .. 466   提示条      （CardInfoLabel，底板底部居中，下沿与底板齐平）
 #   y 186 .. 466   日志抽屉    （左下角，向上生长：标题条 + 正文；浮在底板上）
 #   y 466 .. 490   手牌小标题  （「我的手牌:」，抽屉下沿 / 底板下沿都让开这 24px）
@@ -70,65 +70,57 @@ const STATUS_DIR_GAP := 14.0         # 「牌权」与「出牌方向」之间�
 const STATUS_DIR_W := 260.0
 
 # ---- 出牌方向环（§7；§3.6-c 起是「上一手取景环」）----
-# 环不再绕整张桌子，而是**框住中央那一手**：与出牌行 / 大字 / 副标题同一轴线，
+# 环不再绕整张桌子，而是**框住中央那一手**：与出牌行 / 副标题同一轴线，
 # 「上一手」看起来就被环托在焦点上。四条边 = (出牌行 ∪ 副标题行) 内缩 RING_SLOT_INSET：
 #   横向 320..814 → 324..810（rx = 243，cx = 567 = 出牌行中心）；
-#   纵向 313..426（出牌槽 313..403 + 副标题 403..426）→ 317..422（ry = 52.5，cy = 369.5）。
-# 弧顶 317 在席位带底 186 之下、弧底 422 在提示条顶 426 之上，整环仍在底板里。
+#   纵向 287..400（出牌槽 287..377 + 副标题 377..400）→ 291..396（ry = 52.5，cy = 343.5）。
+# §3.7 删掉 18 号大字后整块上移 26px：弧顶 291 在席位带底 186 之下、弧底 396 在提示条顶 426
+# 之上，环与卡带之间因此空出 105px —— 中间不再有大字抢视线。
 # 旧值是「避日志抽屉 312 / 避操作列 890」反推的整桌环（598,282 / 268 / 92）——
 # 那个环与出牌行毫无几何关系，牌看上去浮在环的左上方（偏左 31、偏上 76）。
 const RING_SLOT_INSET := 4.0         # 环 = (出牌行 ∪ 副标题行) 四边各内缩 4px
 const RING_RX := 243.0               # = (出牌行宽 494 - 2 × 4) / 2
-const RING_RY := 52.5                # = (纵向 313..426 共 113 - 2 × 4) / 2
-const RING_CENTER := Vector2(567.0, 369.5)   # = 出牌行中心 x / 环 317..422 的中线
+const RING_RY := 52.5                # = (纵向 287..400 共 113 - 2 × 4) / 2
+const RING_CENTER := Vector2(567.0, 343.5)   # = 出牌行中心 x / 环 291..396 的中线
 const RING_ARROW_LEN := 15.0         # 箭头长度（沿切线方向）
 const RING_ARROW_HALF_W := 7.5       # 箭头半宽
 
-# ---- 席位卡（§2）----
-# 每个对手一张卡，围在桌面上半圈；玩家自己不出卡（手牌带已经是「我」的显示位）。
-# 可用的只有 62..186 这一条带 —— 上让状态栏，下让日志抽屉（顶 186）与教程文本（186..284），
-# 横向 16..824 右让警告 toast（824..1136）。所以规则是：
-#   · 1~3 个人机（3~4 人局）：v7 原尺寸的大卡 220×104，y = 78
-#       1 人 → 44；2 人 → 44 / 596（v7 原坐标，< 824）；
-#       3 人 → 44 / 320 / 596（在 44..816 里均分，间距 56）；
-#   · 4~7 个人机：压成 168×78，一行最多 4 张，按可用宽度均分（44..816）；
-#     第 5 张起换第二行，第二行从 x=320 起（让开日志抽屉右沿 312）。
-#     第二行只出现在 5 人以上对局 —— 第零关永远是 4 人，教程文本不会与它同屏。
-# 为什么 4 张起才压小：220×4 一行要 880px，可用只有 808（16..824），放不下；
-# 而 3 张用均分（而非固定双列 + 溢出）既保住 v7 的卡面尺寸，也不会挤在一起。
-# 为什么不像 v7 那样给 4 个人机也排第二行：v7 已把日志抽屉挪到桌面底部（§4），
-# 我们的抽屉还占着左下角 44..312 × 186..466，第二行会整张被抽屉盖掉。
-const SEAT_W := 220.0
-const SEAT_H := 104.0
-const SEAT_LEFT_X := 44.0
-const SEAT_RIGHT_X := 596.0          # 596 + 220 = 816 < 824（警告 toast 左沿）
-const SEAT_TOP_Y := 78.0             # 82 → 78（§3.6-a：给旋转后的 AABB 让 4px）
-# ---- 围坐姿态（§3.6-a）----
-# 玩家自己坐在下方（手牌带），对手卡沿桌面**上沿排成一道浅弧**、卡面朝向桌心：
-# 中间那张抬高 SEAT_ARC_LIFT（弧顶），两侧各内倾 SEAT_TILT_DEG（左 +、右 −）。
-# 弧高只有 6 是被余量卡死的：带 62..186 里卡高 104，旋转 2° 后上下各外扩
-# (w·sinθ + h·cosθ − h)/2 ≈ 2.9px；中间卡抬到 72 时 AABB 顶 68.1（底板顶 68），
-# 抬 10 就会顶出底板 —— 视觉上「弧」靠 6px 抬升 + 2° 内倾一起表达，够读出来。
-const SEAT_ARC_LIFT := 6.0
-const SEAT_TILT_DEG := 2.0
-const SEAT_COMPACT_TILT := 1.5       # 4~7 张的紧凑卡：同一姿态等比收敛（第二行不越界）
-const SEAT_THREE_X := [SEAT_LEFT_X, 320.0, SEAT_RIGHT_X]   # 3 张时均分：44..816，间距 56
-const SEAT_BIG_MAX := 3                # 1~3 张：大卡；4 张起压小
-const SEAT_COMPACT_W := 168.0
-const SEAT_COMPACT_H := 78.0
-const SEAT_COMPACT_START_X := 44.0
-const SEAT_COMPACT_RIGHT := 816.0      # 紧凑卡右沿上限（824 是警告 toast 左沿，留 8px）
-const SEAT_COMPACT_PER_ROW := 4
-const SEAT_COMPACT_ROW_Y := 72.0     # 72 + 78 = 150，仍停在「桌面」文案行 152 之上
-const SEAT_COMPACT_ROW2_Y := 158.0
-const SEAT_COMPACT_ROW2_X := 320.0   # 让开日志抽屉（右沿 LOG_RIGHT = 312）
+# ---- 席位卡（§2；§3.7 起是「弧上等分」）----
+# 每个对手一张卡，玩家自己不出卡（手牌带已经是「我」的显示位）。
+# 可用的只有 44..816 × 62..186 这一条带 —— 上让状态栏，下让日志抽屉 / 教程文本（顶 186），
+# 右让警告 toast（824..1136）；方向环已经缩到中央（顶 291），与卡带隔着 105px，互不相干。
+#
+# 排法（§3.7）：**卡心沿一道上凸弧等分**，弧幅由卡高决定 —— 卡越小、余量越大、弧越明显：
+#   1~3 个人机 → 180×86，两端顶 96、中间顶 72（弧幅 24）
+#   4 个        → 160×76，两端顶 106、中间顶 76（弧幅 34）
+#   5~7 个      → 104×52，两端顶 130、中间顶 84（弧幅 46）
+# 三档的**两端**卡底一律 182（= 带底 186 − 4），中间的沿弧抬起 ——
+# 一排人「外侧低、中间高」，正是围着桌子坐下来的样子；
+# 不再旋转卡面（§3.6-a 的 ±2° 内倾已退休）：带里只有 4px 余量，一转就出底板，
+# 而且斜 2° 本来就读不出来 —— 弧靠「高度差」表达。
+#
+# 为什么 5 张起压到 104 宽：7 张要在 44..816（772px）里一行放完，
+# 104×7 = 728，只剩 44px 分 6 个缝（7.3px）—— 再宽就必然重叠。
+const SEAT_BASE_W := 220.0             # 卡内元素的标定基准宽（seat_metrics 归一化用），不是实际卡宽
+const SEAT_BASE_H := 104.0             # 同上：seat_scale() = 卡高 / 104
+const SEAT_TRACK_LEFT := 44.0          # 弧的横向起点 / 终点（卡心在这条区间里等分）
+const SEAT_TRACK_RIGHT := 816.0        # 824 是警告 toast 左沿，留 8px
+const SEAT_ARC_BOTTOM_PAD := 4.0       # 卡底距带底 186 的余量（也是「脚踩同一条线」的那条线）
+const SEAT_SIZE_BIG := Vector2(180.0, 86.0)     # 1~3 个人机
+const SEAT_SIZE_MID := Vector2(160.0, 76.0)     # 4 个
+const SEAT_SIZE_SMALL := Vector2(104.0, 52.0)   # 5~7 个（一行放 7 张的硬上限）
+const SEAT_ARC_BIG := 24.0
+const SEAT_ARC_MID := 34.0
+const SEAT_ARC_SMALL := 46.0
 const SEAT_BAND_LEFT := 16.0
 const SEAT_BAND_RIGHT := 824.0       # 警告 toast 左沿
 const SEAT_BAND_BOTTOM := 186.0      # 日志抽屉 / 教程文本的顶
 const SEAT_MAX := 7                  # 8 人局 = 玩家 + 7 个人机
 
+
 # ---- 席位卡卡内元素 ----
-# 全部按 220×104 标定，紧凑卡按高度等比缩放（见 seat_scale()）：78/104 = 0.75
+# 全部按 220×104 标定，实际卡按高度等比缩放（见 seat_scale()）：
+#   180×86 → 0.83（1~3 人）、160×76 → 0.73（4 人）、104×52 → 0.50（5~7 人）。
 const SEAT_AVATAR_C := Vector2(34.0, 52.0)     # 头像圆心
 const SEAT_AVATAR_R := 20.0
 const SEAT_AVATAR_RING_W := 2.0                # 当前行动者：头像外圈加粗 2px 绿
@@ -143,6 +135,9 @@ const SEAT_PILE_POS := Vector2(62.0, 56.0)     # 一小摞牌背：第一张左�
 const SEAT_PILE_CARD := Vector2(26.0, 33.0)
 const SEAT_PILE_STEP := 13.0                   # 每张错开 13px
 const SEAT_PILE_COUNT := 4
+# 5~7 人的小卡（s = 0.5）不画牌背堆：13×16 的四张小牌背在 104 宽的卡上只是一团噪点，
+# 而「手牌 8」那行数字已经把张数说清楚了。
+const SEAT_PILE_VISIBLE_MIN_SCALE := 0.6
 # §3.6：徽章从「20px 实心圆 + 白色 emoji」改成「无底单字」——
 # emoji 是彩色位图字形，add_theme_color_override 对它无效（颜色不由我们控制、跨平台还会变形）；
 # 而满饱和实心圆比卡内任何元素（名字 13 / 手牌数 11 / 牌背 26×33）都重。
@@ -153,6 +148,7 @@ const SEAT_BADGE_STEP := 16.0                  # 每个徽章下移一档
 const SEAT_BADGE_FONT := 10
 const SEAT_ACTIVE_DOT := Vector2(202.0, 78.0)  # 右下角「轮到它」小实心圆
 const SEAT_ACTIVE_DOT_R := 5.0
+const SEAT_ACTIVE_DOT_R_MIN := 3.0             # 小卡（s = 0.5）上 2.5px 的圆点看不见
 
 # ---- 操作面板列（右侧竖列）----
 const ACTION_LEFT := 890.0
@@ -190,30 +186,25 @@ const TABLE_RADIUS := 18                      # 底板圆角（比卡牌 8 大�
 const TABLE_INSET := 14.0                     # 外框 → 内层虚线框
 const TABLE_GRID_COLS := 8                    # 周期表网格：8 列 → 7 条分隔线
 
-# ---- 中央内容（§3.2 中央面板：大字 / 小卡 / 副标题 / 牌库堆 / 弃牌 chip）----
-# 底板的上半段被席位卡带（82..186）和教程文本带（186..284）占着，所以内容只能落在
-# 290..426 这一条（426 = 提示条顶 = HINT_BOTTOM 466 - HINT_H 40）；
+# ---- 中央内容（§3.2 中央面板：小卡 / 副标题 / 牌库堆 / 弃牌 chip）----
+# 底板的上半段被席位卡带（62..186）和教程文本带（186..284）占着，所以内容只能落在
+# 287..426 这一条（426 = 提示条顶 = HINT_BOTTOM 466 - HINT_H 40）；
 # 横向左让日志抽屉（右沿 312）、右让操作面板列（左沿 890）：
-#   大字行   287..313 —— 18 号牌型名（「桌面: 族炸」/「桌面: 空」），水平居中；
-#   出牌槽   313..403 —— 72×90 小卡，在其内水平居中（中心 567，与底板中心 576 差 9：
+#   出牌槽   287..377 —— 72×90 小卡，在其内水平居中（中心 567，与底板中心 576 差 9：
 #                        牌库堆在右端吃掉了对称，宁可偏 9px 也不压抽屉）；
-#   副标题   403..426 —— 10 号灰字（谁打出 · 几张 · 化学式 / 标记），与大字同一轴线；
-#   牌库堆   826..870 × 328..388 —— 右沿 870 = 操作列左 890 - 20，纵向对小卡行居中；
-#   弃牌 chip 818..870 × 390..410 —— 牌库堆正下方、右沿同 870。放右侧列而不是副标题行：
+#   副标题   377..400 —— 10 号字（牌型名 · 谁打出 · 几张 · 化学式 / 标记），与出牌槽同一轴线；
+#   牌库堆   826..870 × 302..362 —— 右沿 870 = 操作列左 890 - 20，纵向对小卡行居中；
+#   弃牌 chip 818..870 × 364..384 —— 牌库堆正下方、右沿同 870。放右侧列而不是副标题行：
 #                        7 张牌时槽位右沿正好到 814，chip 挤进行内会压到最后一张卡。
-# 为什么是 26 + 90 + 23 = 139，而不是「26 + 90 + 14 = 130」：
-#   Label 的**初始**最小高度是 23（字体还没解析时的默认字号），Control 在 `set_size` 那一刻
-#   会被它钳住；等字体解析完，18 号的真实最小高是 26（于是被撑到 26），而 10 号的真实最小高
-#   只有 14 —— 但 Control **只长不缩**，副标题会永远停在 23。实测见 tools 里的探针：
-#   `TableLabel size=26 min=26 / TableSubLabel size=23 min=14`。
-#   所以行高按「26 / 23」给、两处缝都为 0，整块从 287 起（教程文本底 284 再留 3px），
-#   正好 287..426（426 = 提示条顶），比原来的 290 上移了 3px。
+# §3.7 起「桌面: 空」那行 18 号大字（TableLabel）整块删除：空桌本来没什么可说的，
+# 有牌时**牌型名并入副标题首位**。中央因此上移 26px（287..400），方向环跟着上移到
+# 291..396 —— 环与席位卡带底 186 之间留出 105px 空白，视线落回牌本身。
+# 为什么副标题给 23 而不是 14：Label 的**初始**最小高度是 23（字体还没解析时的默认字号），
+# Control 在 `set_size` 那一刻会被它钳住，而 Control **只长不缩**，所以行高必须按 23 给。
 # 内框（30..1122 × 82..452）把整块包住。
 const TABLE_CONTENT_LEFT := 320.0              # = LOG_LEFT + LOG_W + 8
 const TABLE_CONTENT_RIGHT := 870.0             # = ACTION_LEFT - 20
-const TABLE_CONTENT_TOP := 287.0               # = 教程文本底 284 + 3（比 §3.1 的 290 上移 3px，见上）
-const TABLE_TITLE_H := 26.0                    # 大字行（18 号字的字面行高；小了会被 Control 钳回去）
-const TABLE_TITLE_GAP := 0.0                   # 大字行与出牌槽之间不留缝：26+90+23 正好 139
+const TABLE_CONTENT_TOP := 287.0               # = 教程文本底 284 + 3
 const TABLE_PILE_W := 44.0                    # 牌库堆（卡背 + 剩余张数，数字压在卡背上）
 const TABLE_PILE_H := 60.0
 const TABLE_PILE_GAP := 12.0                  # 牌库堆与出牌槽之间
@@ -261,7 +252,7 @@ const LOG_LEFT := 44.0
 const LOG_RIGHT := 312.0
 const LOG_W := LOG_RIGHT - LOG_LEFT            # 268（= GameUI.LOG_W + LOG_PANEL_PAD）
 const LOG_BOTTOM := HAND_LABEL_TOP             # 466：下沿让开手牌小标题
-const LOG_TOP_MIN := 186.0                     # 展开再高也不越过「桌面: …」那一行
+const LOG_TOP_MIN := 186.0                     # 展开再高也不越过席位卡带底 186
 
 
 # ---------------- 纯函数：矩形 ----------------
@@ -365,130 +356,109 @@ static func seat_band() -> Rect2:
 		SEAT_BAND_RIGHT - SEAT_BAND_LEFT, SEAT_BAND_BOTTOM - BOARD_TOP)
 
 
-# n = 人机数（不含玩家自己）。返回每张卡的矩形，顺序即座位顺序。
+# 一张卡的尺寸：按人机数分三档（3 张以内用大卡，7 张一行必须压到 104 宽）
+static func seat_card_size(n: int) -> Vector2:
+	if n >= 5:
+		return SEAT_SIZE_SMALL
+	if n == 4:
+		return SEAT_SIZE_MID
+	return SEAT_SIZE_BIG
+
+
+# 弧幅（中线到两端的高度差）：卡越小、上下余量越大，弧可以给得越明显
+static func seat_arc_lift(n: int) -> float:
+	if n >= 5:
+		return SEAT_ARC_SMALL
+	if n == 4:
+		return SEAT_ARC_MID
+	return SEAT_ARC_BIG
+
+
+# n = 人机数（不含玩家自己）。返回每张卡的矩形，顺序即座位顺序（左 → 右）。
+#   u  = i / (n − 1) ∈ [0,1]                    —— 卡心在这条区间里等分
+#   x  = 44 + u · (816 − 44 − w)                 —— 两端卡贴住 44 / 816
+#   top = base − lift · (1 − (2u − 1)²)          —— 两端 0、中间抬满（抛物线弧）
+#   base = 186 − 4 − h                           —— 两端卡底 182（基准线），中间随弧抬起
 static func seat_rects(n: int) -> Array:
 	var out: Array = []
 	if n <= 0:
 		return out
-	if n <= SEAT_BIG_MAX:
-		# v7 原尺寸：1 张在左，2 张分列左右，3 张在 44..816 里均分
-		for i in range(n):
-			var x: float = float(SEAT_THREE_X[i]) if n >= 3 else (
-				SEAT_RIGHT_X if i == 1 else SEAT_LEFT_X)
-			out.append(Rect2(x, SEAT_TOP_Y, SEAT_W, SEAT_H))
-		return out
-	# 4 张起压成紧凑卡：一行最多 4 张按可用宽度均分，第 5 张起换第二行（从 320 起让开抽屉）
 	var total: int = mini(n, SEAT_MAX)
-	var row1: int = mini(total, SEAT_COMPACT_PER_ROW)
-	var step1: float = _seat_row_step(SEAT_COMPACT_START_X, row1)
-	var row2: int = total - row1
-	var step2: float = _seat_row_step(SEAT_COMPACT_ROW2_X, row2)
+	var size: Vector2 = seat_card_size(total)
+	var lift: float = seat_arc_lift(total)
+	var base_top: float = SEAT_BAND_BOTTOM - SEAT_ARC_BOTTOM_PAD - size.y
+	if total == 1:
+		# 只有一个对手：居中、不抬（没有「一排」可以排弧）
+		out.append(Rect2((SEAT_TRACK_LEFT + SEAT_TRACK_RIGHT - size.x) * 0.5,
+			base_top, size.x, size.y))
+		return out
+	var span: float = SEAT_TRACK_RIGHT - SEAT_TRACK_LEFT - size.x
 	for i in range(total):
-		if i < row1:
-			out.append(Rect2(SEAT_COMPACT_START_X + step1 * float(i),
-				SEAT_COMPACT_ROW_Y, SEAT_COMPACT_W, SEAT_COMPACT_H))
-		else:
-			out.append(Rect2(SEAT_COMPACT_ROW2_X + step2 * float(i - row1),
-				SEAT_COMPACT_ROW2_Y, SEAT_COMPACT_W, SEAT_COMPACT_H))
+		var u: float = float(i) / float(total - 1)
+		var arc: float = lift * (1.0 - pow(2.0 * u - 1.0, 2.0))
+		out.append(Rect2(SEAT_TRACK_LEFT + span * u, base_top - arc, size.x, size.y))
 	return out
 
 
-# §3.6-a 围坐姿态：每张卡的「未旋转矩形 + 绕中心旋转角」。
-# seat_rects() 的返回值语义**不动**（仍是轴对齐矩形，band_violations / 旧测试照旧），
-# 这里只多给一个角度与抬升后的位置。规则：
-#   · 1 张：正中偏左，不倾斜（只有一个对手，没有「一排」可弧）；
-#   · 2~3 张大卡：t = i/(n−1) ∈ [0,1]，抬升 = ARC_LIFT·(1 − (2t−1)²)（两端 0、中间满高），
-#     倾斜 = TILT_DEG·(1 − 2t)（左 +2°、中间 0°、右 −2°，都朝桌心内倾）；
-#   · 4~7 张紧凑卡：两行布局，弧会在第二行断掉，所以不做抬升，只保留等比收敛的
-#     一半倾斜（SEAT_COMPACT_TILT，按行内 t 算）；第一行顶 72 已贴底板顶 68，
-#     再抬就出板，第二行 158..236 也要守住带底 186 的观感。
-static func seat_poses(n: int) -> Array:
-	var rects: Array = seat_rects(n)
-	var out: Array = []
-	var count: int = rects.size()
-	if count == 0:
-		return out
-	if count == 1:
-		out.append({"rect": rects[0], "rot_deg": 0.0})
-		return out
-	if count <= SEAT_BIG_MAX:
-		for i in range(count):
-			out.append(_seat_pose_of(rects, i, count, SEAT_ARC_LIFT, SEAT_TILT_DEG))
-		return out
-	# 紧凑卡：按「所在行」分段做弧（第一行 0..row1-1，第二行 row1..total-1）
-	var row1: int = mini(count, SEAT_COMPACT_PER_ROW)
-	for i in range(count):
-		var row_start: int = 0 if i < row1 else row1
-		var row_end: int = row1 if i < row1 else count
-		var row_count: int = row_end - row_start
-		if row_count <= 1:
-			out.append({"rect": rects[i], "rot_deg": 0.0})
-		else:
-			out.append(_seat_pose_of(rects.slice(row_start, row_end),
-				i - row_start, row_count, 0.0, SEAT_COMPACT_TILT))
-	return out
 
-
-# 一行里的第 i 张（共 count 张）的姿态：浅弧抬升 + 朝桌心内倾
-static func _seat_pose_of(rects: Array, i: int, count: int,
-		lift: float, tilt: float) -> Dictionary:
-	var r: Rect2 = rects[i]
-	var t: float = float(i) / float(count - 1)          # 0（最左）.. 1（最右）
-	var arc: float = lift * (1.0 - pow(2.0 * t - 1.0, 2.0))
-	return {
-		"rect": Rect2(r.position.x, r.position.y - arc, r.size.x, r.size.y),
-		"rot_deg": tilt * (1.0 - 2.0 * t),              # 左 +、右 −
-	}
-
-
-# 旋转后的轴对齐外包框（绕矩形中心旋转）—— 判「卡有没有出带」必须用它，
-# 因为卡是斜的：未旋转矩形在带内 ≠ 斜卡的四个角还在带内。
-static func seat_aabb(r: Rect2, rot_deg: float) -> Rect2:
-	var c: Vector2 = r.get_center()
-	var a: float = deg_to_rad(rot_deg)
-	var hw: float = absf(cos(a)) * r.size.x * 0.5 + absf(sin(a)) * r.size.y * 0.5
-	var hh: float = absf(sin(a)) * r.size.x * 0.5 + absf(cos(a)) * r.size.y * 0.5
-	return Rect2(c - Vector2(hw, hh), Vector2(hw, hh) * 2.0)
-
-
-# 一行 count 张紧凑卡从 x0 排到 SEAT_COMPACT_RIGHT 的步距（count = 1 时无步距）
-static func _seat_row_step(x0: float, count: int) -> float:
-	if count <= 1:
-		return 0.0
-	return maxf(0.0, (SEAT_COMPACT_RIGHT - SEAT_COMPACT_W - x0) / float(count - 1))
-
-
-# 紧凑卡按高度等比缩放卡内元素（78/104 = 0.75）；下限 0.5 防止缩成不可读
+# 卡内元素按高度等比缩放（基准 104）；下限 0.5 防止缩成不可读
 static func seat_scale(r: Rect2) -> float:
-	if SEAT_H <= 0.0:
+	if SEAT_BASE_H <= 0.0:
 		return 1.0
-	return clampf(r.size.y / SEAT_H, 0.5, 1.0)
+	return clampf(r.size.y / SEAT_BASE_H, 0.5, 1.0)
+
+
+# 字号不跟卡高等比缩（0.5 倍会把 13 号缩成 6 号，一个字都读不出来）：
+# 用一条缓曲线，卡再小也只掉两成 —— 名字 13/12/12、手牌数 11/10/10、徽章 10/9/9。
+static func seat_font_scale(s: float) -> float:
+	return lerpf(0.80, 1.0, clampf(s, 0.0, 1.0))
 
 
 # 一张卡内部的全部几何（绝对坐标，调用方直接摆节点）：
 # 头像 / 名字 / 手牌数 / 牌背堆 / 徽章列 / 「轮到它」小圆点
+# 几处下限是为 5~7 人的小卡（s = 0.5）准备的：12 号字的「名字」行墨高约 17px，
+# 直接按 0.5 缩放会让「名字」和「手牌数」两行叠在一起；徽章同理（9 号字要塞进 5px 的框里）。
+const SEAT_TEXT_MIN_ROW_H := 19.0      # 名字行 → 手牌数行的最小行距（13 号字墨高 18 + 1）
+const SEAT_BADGE_SIZE_MIN := 10.0      # 徽章框最小宽（字号下限 9）
+const SEAT_BADGE_STEP_MIN := 15.0      # 徽章最小行距（10 号字的 Label 墨高约 13，留 2px 缝）
+const SEAT_COUNT_INK_MIN := 16.0       # 「手牌 N」行的墨高下限（11 号字 → 16）
+const SEAT_PILE_MIN_GAP := 3.0         # 牌背堆顶距「手牌 N」行底的最小缝
+
 static func seat_metrics(r: Rect2) -> Dictionary:
 	var s: float = seat_scale(r)
+	var fs: float = seat_font_scale(s)
 	var text_w: float = maxf(40.0, r.size.x - (SEAT_NAME_POS.x + SEAT_TEXT_RIGHT_PAD) * s)
+	var name_top: float = r.position.y + SEAT_NAME_POS.y * s
+	var count_top: float = r.position.y + maxf(SEAT_COUNT_POS.y * s,
+		SEAT_NAME_POS.y * s + SEAT_TEXT_MIN_ROW_H)
+	# 牌背堆默认按 56·s 摆；卡压小之后（4 人档）那个位置会顶到「手牌 N」的文字上，
+	# 所以再加一条「让过手牌数行」的下限（行高按 Label 的实际最小高算，不是按 18·s）。
+	var pile_top: float = maxf(r.position.y + SEAT_PILE_POS.y * s,
+		count_top + maxf(SEAT_COUNT_H * s, SEAT_COUNT_INK_MIN) + SEAT_PILE_MIN_GAP)
+	var badge_w: float = maxf(SEAT_BADGE_SIZE * s, SEAT_BADGE_SIZE_MIN)
 	return {
 		"scale": s,
 		"avatar_center": r.position + SEAT_AVATAR_C * s,
 		"avatar_r": SEAT_AVATAR_R * s,
-		"name_rect": Rect2(r.position + SEAT_NAME_POS * s, Vector2(text_w, SEAT_NAME_H * s)),
-		"name_font": maxi(9, int(round(SEAT_NAME_FONT * s))),
-		"count_rect": Rect2(r.position + SEAT_COUNT_POS * s, Vector2(text_w, SEAT_COUNT_H * s)),
-		"count_font": maxi(8, int(round(SEAT_COUNT_FONT * s))),
-		"pile_origin": r.position + SEAT_PILE_POS * s,
+		"avatar_font": maxi(9, int(round(11.0 * fs))),
+		"name_rect": Rect2(Vector2(r.position.x + SEAT_NAME_POS.x * s, name_top),
+			Vector2(text_w, SEAT_NAME_H * s)),
+		"name_font": maxi(9, int(round(SEAT_NAME_FONT * fs))),
+		"count_rect": Rect2(Vector2(r.position.x + SEAT_COUNT_POS.x * s, count_top),
+			Vector2(text_w, SEAT_COUNT_H * s)),
+		"count_font": maxi(8, int(round(SEAT_COUNT_FONT * fs))),
+		"pile_origin": Vector2(r.position.x + SEAT_PILE_POS.x * s, pile_top),
 		"pile_card": SEAT_PILE_CARD * s,
 		"pile_step": SEAT_PILE_STEP * s,
-		"badge_size": SEAT_BADGE_SIZE * s,
+		"pile_visible": s >= SEAT_PILE_VISIBLE_MIN_SCALE,
+		"badge_size": badge_w,
 		# 单字右对齐：框左沿 = 卡右 − (右内缩 + 框宽)，框右沿 = 卡右 − 右内缩
-		"badge_x": r.end.x - (SEAT_BADGE_FROM_RIGHT + SEAT_BADGE_SIZE) * s,
+		"badge_x": r.end.x - (SEAT_BADGE_FROM_RIGHT * s + badge_w),
 		"badge_y0": r.position.y + SEAT_BADGE_TOP * s,
-		"badge_step": SEAT_BADGE_STEP * s,
-		"badge_font": maxi(8, int(round(SEAT_BADGE_FONT * s))),
+		"badge_step": maxf(SEAT_BADGE_STEP_MIN, SEAT_BADGE_STEP * s),
+		"badge_font": maxi(8, int(round(SEAT_BADGE_FONT * fs))),
 		"dot_center": r.position + SEAT_ACTIVE_DOT * s,
-		"dot_r": SEAT_ACTIVE_DOT_R * s,
+		"dot_r": maxf(SEAT_ACTIVE_DOT_R_MIN, SEAT_ACTIVE_DOT_R * s),
 	}
 
 
@@ -516,15 +486,8 @@ static func table_grid_x() -> Array:
 	return out
 
 
-# 桌面大字（Main.tscn 的 TableLabel，文案由 ui/TableArea.gd 接管）：
-# §3.2 起它只写**牌型名**（18 号 + 牌型色），谁打出 / 几张 / 化学式 / 标记都挪到副标题 ——
-# 「这一手是什么」成为全场视线焦点里最大的字。宽度 = 出牌槽宽（右端留给牌库堆）。
-static func table_text_rect() -> Rect2:
-	var area := table_slot_area()
-	return Rect2(area.position.x, TABLE_CONTENT_TOP, area.size.x, TABLE_TITLE_H)
-
-
-# 副标题行：小卡行下面一行（10 号灰字），横向与大字 / 小卡同一轴线（同一个 area）
+# 副标题行：小卡行下面一行（10 号字），横向与出牌槽同一轴线（同一个 area）。
+# §3.7 起牌型名是这一行的**第一段**（不再是上面那行 18 号大字）。
 static func table_sub_rect() -> Rect2:
 	var area := table_slot_area()
 	return Rect2(area.position.x, area.end.y + TABLE_SUB_GAP, area.size.x, TABLE_SUB_H)
@@ -538,9 +501,9 @@ static func table_chip_rect() -> Rect2:
 		TABLE_CHIP_W, TABLE_CHIP_H)
 
 
-# 小卡行的纵向位置（标题行下面一行，行高 = 小卡高）
+# 小卡行的纵向位置：§3.7 起中央内容的第一行就是小卡（原先上面还有 26px 大字行）
 static func table_row_top() -> float:
-	return TABLE_CONTENT_TOP + TABLE_TITLE_H + TABLE_TITLE_GAP
+	return TABLE_CONTENT_TOP
 
 
 # 出牌槽可用区：内容行左段，右端先给牌库堆让出 PILE_W + PILE_GAP
@@ -561,7 +524,7 @@ static func deck_pile_rect() -> Rect2:
 		TABLE_PILE_H)
 
 
-# 中央内容整块（§3.2：大字行 + 小卡行 + 副标题行，横向到牌库堆 / chip 右沿）：
+# 中央内容整块（§3.7：小卡行 + 副标题行，横向到牌库堆右沿）：
 # 教程第 2 步的高亮框用它 —— 不能再用整张底板，底板现在把席位卡和日志抽屉都包进去了，
 # 圈整块等于圈全屏。
 static func table_content_rect() -> Rect2:
@@ -700,29 +663,24 @@ static func band_violations() -> Array:
 				out.append("周期表网格第 %d 条 x %.0f 出了内框 %s" % [i + 1, gx, str(inner)])
 			elif not is_equal_approx(gx - inner.position.x, gstep * float(i + 1)):
 				out.append("周期表网格第 %d 条 x %.0f 不是等分位置" % [i + 1, gx])
-	# 中央内容五块（§3.2）：大字 / 出牌槽 / 副标题 / 牌库堆 / 弃牌 chip ——
-	# 都在底板内、按 y 顺序排开、互不相交
-	var head := table_text_rect()
+	# 中央内容四块（§3.7）：出牌槽 / 副标题 / 牌库堆 / 弃牌 chip ——
+	# 都在底板内、按 y 顺序排开、互不相交（18 号大字行已删除）
 	var slots := table_slot_area()
 	var sub := table_sub_rect()
 	var pile := deck_pile_rect()
 	var chip := table_chip_rect()
-	for pair in [["桌面大字", head], ["出牌槽", slots], ["副标题", sub],
+	for pair in [["出牌槽", slots], ["副标题", sub],
 			["牌库堆", pile], ["弃牌 chip", chip]]:
 		if not table.encloses(pair[1]):
 			out.append("%s %s 出了桌面底板 %s" % [pair[0], str(pair[1]), str(table)])
-	if head.end.y > slots.position.y:
-		out.append("桌面大字底 %.0f 压到出牌槽顶 %.0f" % [head.end.y, slots.position.y])
-	if head.end.x > pile.position.x:
-		out.append("桌面大字右 %.0f 压到牌库堆左 %.0f" % [head.end.x, pile.position.x])
 	if slots.end.y > sub.position.y:
 		out.append("出牌槽底 %.0f 压到副标题顶 %.0f" % [slots.end.y, sub.position.y])
 	if slots.end.x > pile.position.x:
 		out.append("出牌槽右 %.0f 压到牌库堆左 %.0f" % [slots.end.x, pile.position.x])
 	if pile.end.x > ACTION_LEFT:
 		out.append("牌库堆右 %.0f 压到操作面板列左 %.0f" % [pile.end.x, ACTION_LEFT])
-	# 副标题 + chip：390..426 这一条只有 36px（小卡行底 408 → 提示条顶 426），
-	# 副标题占 410..424、chip 占 395..415，两者横向分开（320..814 / 818..870）
+	# 副标题 + chip：小卡行底 377 → 提示条顶 426 之间只有 49px，
+	# 副标题占 377..400、chip 占 364..384，两者横向分开（320..814 / 818..870）
 	if sub.end.y > hint.position.y:
 		out.append("副标题底 %.0f 压到提示条顶 %.0f" % [sub.end.y, hint.position.y])
 	if chip.position.y < pile.end.y:
@@ -781,7 +739,7 @@ static func band_violations() -> Array:
 			if v.x < ring.position.x - RING_ARROW_HALF_W or v.x > ring.end.x + RING_ARROW_HALF_W:
 				out.append("方向环箭头 x %.0f 外扩出环 %s" % [v.x, str(ring)])
 				break
-	# ---- 席位卡（§2）：1~7 张，张张落在 62..186 自由带里、右让警告 toast ----
+	# ---- 席位卡（§2 / §3.7）：1~7 张沿一道上凸弧等分，张张落在 44..816 × 62..186 带里 ----
 	for n in [1, 2, 3, 4, 5, 6, 7]:
 		var seats := seat_rects(n)
 		if seats.size() != n:
@@ -795,47 +753,27 @@ static func band_violations() -> Array:
 			if sr.position.y < board.position.y:
 				out.append("席位卡 #%d 顶 %.0f 顶到牌桌带顶 %.0f"
 					% [i + 1, sr.position.y, board.position.y])
-			# 第一行（n ≤ 4 时是全部）必须停在日志抽屉 / 教程文本顶 186 之上
-			if i < SEAT_COMPACT_PER_ROW and sr.end.y > SEAT_BAND_BOTTOM:
+			# 不分行：每张卡底都必须停在日志抽屉 / 教程文本顶 186 之上
+			if sr.end.y > SEAT_BAND_BOTTOM:
 				out.append("席位卡 #%d 底 %.0f 压到抽屉 / 教程文本顶 %.0f"
 					% [i + 1, sr.end.y, SEAT_BAND_BOTTOM])
 			if sr.intersects(hint_strip()):
 				out.append("席位卡 #%d %s 压到提示条" % [i + 1, str(sr)])
-			# §1 起席位卡坐在桌面底板上（底板顶 68）：大卡 78 / 紧凑卡 72 都在板内
-			# （斜卡的角由上面的 AABB 检查兜住）
+			# §1 起席位卡坐在桌面底板上（底板顶 68）：三档卡的最高边是 72，仍在板内
 			if sr.position.y < TABLE_TOP or sr.end.y > TABLE_BOTTOM:
 				out.append("席位卡 #%d y %.0f..%.0f 出了桌面底板 %.0f..%.0f"
 					% [i + 1, sr.position.y, sr.end.y, TABLE_TOP, TABLE_BOTTOM])
-		# 第二行（≥5 张才出现）必须让开日志抽屉右沿
-		for i in range(SEAT_COMPACT_PER_ROW, seats.size()):
-			if seats[i].position.x < LOG_LEFT + LOG_W:
-				out.append("席位卡 #%d x %.0f 压到日志抽屉右 %.0f"
-					% [i + 1, seats[i].position.x, LOG_LEFT + LOG_W])
-	# §3.6-a 围坐：卡是斜的（绕中心转 ±2° / ±1.5°），「在带内、在板内」必须量 AABB，
-	# 否则斜出去的卡角会悄悄压到桌面底板边缘 / 教程文本上。
-	for n in [1, 2, 3, 4, 5, 6, 7]:
-		var poses := seat_poses(n)
-		for i in range(poses.size()):
-			var box := seat_aabb(poses[i]["rect"], float(poses[i]["rot_deg"]))
-			if box.position.x < SEAT_BAND_LEFT or box.end.x > SEAT_BAND_RIGHT:
-				out.append("席位卡 #%d 旋转后 x %.0f..%.0f 出了 16..824"
-					% [i + 1, box.position.x, box.end.x])
-			if box.position.y < TABLE_TOP:
-				out.append("席位卡 #%d 旋转后顶 %.0f 顶出桌面底板顶 %.0f"
-					% [i + 1, box.position.y, TABLE_TOP])
-			if box.end.y > TABLE_BOTTOM:
-				out.append("席位卡 #%d 旋转后底 %.0f 出了桌面底板底 %.0f"
-					% [i + 1, box.end.y, TABLE_BOTTOM])
-			if i < SEAT_COMPACT_PER_ROW and box.end.y > SEAT_BAND_BOTTOM:
-				out.append("席位卡 #%d 旋转后底 %.0f 压到抽屉 / 教程文本顶 %.0f"
-					% [i + 1, box.end.y, SEAT_BAND_BOTTOM])
+			# 一行排开：左右相邻两张不许叠（7 张时缝只有 7.3px，最容易挤到一起）
+			if i > 0 and sr.intersects(seats[i - 1]):
+				out.append("席位卡 #%d %s 与左边一张 %s 重叠"
+					% [i + 1, str(sr), str(seats[i - 1])])
 	# 1~3 张大卡不许压教程文本带（第零关就是 3 人局 = 2 个人机）
 	for n in [1, 2, 3]:
 		for sr in seat_rects(n):
 			if sr.intersects(tutorial_band()):
 				out.append("席位卡 %s 压到教程文本带 %s" % [str(sr), str(tutorial_band())])
 	# 卡内元素不越卡（头像 / 名字 / 手牌数 / 牌背堆 / 徽章 / 圆点）
-	for n in [1, 2, 3, 7]:
+	for n in [1, 2, 3, 4, 5, 7]:
 		for sr in seat_rects(n):
 			var m := seat_metrics(sr)
 			if not sr.encloses(Rect2(m["name_rect"])):
@@ -845,10 +783,11 @@ static func band_violations() -> Array:
 			var dot: Vector2 = m["dot_center"]
 			if not sr.has_point(dot) and not sr.grow(1.0).has_point(dot):
 				out.append("席位卡行动圆点 %s 出了卡 %s" % [str(dot), str(sr)])
-			var pile_last: Vector2 = m["pile_origin"] + Vector2(
-				m["pile_step"] * float(SEAT_PILE_COUNT - 1), 0.0) + Vector2(m["pile_card"])
-			if pile_last.x > sr.end.x + 0.01 or pile_last.y > sr.end.y + 0.01:
-				out.append("席位卡牌背堆右下角 %s 出了卡 %s" % [str(pile_last), str(sr)])
+			if bool(m["pile_visible"]):
+				var pile_last: Vector2 = m["pile_origin"] + Vector2(
+					m["pile_step"] * float(SEAT_PILE_COUNT - 1), 0.0) + Vector2(m["pile_card"])
+				if pile_last.x > sr.end.x + 0.01 or pile_last.y > sr.end.y + 0.01:
+					out.append("席位卡牌背堆右下角 %s 出了卡 %s" % [str(pile_last), str(sr)])
 	# ---- 模式 / 补充规则窄条（§11）：右栏上部，上让警告 toast、下让中央内容 / 操作面板列 ----
 	var strip := mode_strip_rect()
 	if not board.encloses(strip):

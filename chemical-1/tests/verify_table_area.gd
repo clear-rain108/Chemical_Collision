@@ -117,7 +117,7 @@ func _test_draw_order() -> void:
 	var bg = gp.get_node_or_null("GameBackground")
 	_check(bg == null or bg.get_index() < idx, "牌桌框画在背景之上")
 	# 所有会落到框里的静态文字 / 手牌容器都必须画在框之上
-	for n in ["InfoLabel", "TableLabel", "TutorialLabel", "HandLabel", "HandContainer",
+	for n in ["InfoLabel", "TutorialLabel", "HandLabel", "HandContainer",
 			"ActionPanel", "CardInfoLabel", "LogLabel"]:
 		var c: Control = gp.get_node_or_null(n)
 		if c == null:
@@ -366,32 +366,29 @@ func _test_deck_pile() -> void:
 		"牌库抽空后卡背压暗到 0.45（实际 %.2f）" % scene.deck_pile.modulate.a)
 
 
-# ---------------- 8. 中央面板（§3.2）：大字 / 副标题 / 弃牌 chip ----------------
+# ---------------- 8. 中央面板（§3.7）：副标题 / 弃牌 chip ----------------
 func _test_center_panel() -> void:
 	var gm = scene.game_manager
-	var head: Label = scene.table_label
 	var sub: Label = scene.table_sub_label
 	var cl: Label = scene.discard_chip_label
-	if gm == null or head == null or sub == null or cl == null:
+	if gm == null or sub == null or cl == null:
 		_check(false, "中央面板：节点或 game_manager 缺失")
 		return
 
-	# 空桌：大字「桌面: 空」18 号居中、副标题清空、chip 0 且压暗
+	# 空桌：中央一个字的正文都没有（18 号大字已删除），chip 0 且压暗
 	gm.table_cards = []
 	gm.table_player_index = -1
 	gm.table_pattern = -1
 	scene.call("_update_table_label")
 	scene.call("_update_table_decor")
-	_check(head.text == "桌面: 空", "空桌大字 = 「桌面: 空」（实际 %s）" % head.text)
-	_check(head.get_theme_font_size("font_size") == 18,
-		"大字 18 号（实际 %d）" % head.get_theme_font_size("font_size"))
-	_check(head.horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER, "大字水平居中")
+	_check(scene.find_child("TableLabel", true, false) == null,
+		"18 号牌型大字已删除（§3.7）")
 	_check(sub.text == "", "空桌不留上一手的副标题（实际「%s」）" % sub.text)
 	_check(cl.text == "弃牌 0", "空桌 chip 显示「弃牌 0」（实际 %s）" % cl.text)
 	_check(absf(scene.discard_chip.modulate.a - 0.6) < 0.01,
 		"0 张时 chip 压暗到 0.6（实际 %.2f）" % scene.discard_chip.modulate.a)
 
-	# 摆一手真实的牌：大字只写牌型名，谁打出 / 几张进副标题
+	# 摆一手真实的牌：牌型名 + 谁打出 + 几张 都在副标题里
 	var cp = gm.get_current_player()
 	if cp == null or cp.get_hand_count() < 2:
 		_check(false, "中央面板：当前玩家手牌不足 2 张")
@@ -401,9 +398,11 @@ func _test_center_panel() -> void:
 	gm.table_pattern = CardPatternsScript.CardPattern.ELEMENT
 	scene.call("_update_table_label")
 	var want_type: String = CardPatternsScript.get_pattern_name(CardPatternsScript.CardPattern.ELEMENT)
-	_check(head.text == "桌面: " + want_type,
-		"大字只写牌型名（实际 %s，期望「桌面: %s」）" % [head.text, want_type])
-	_check(not head.text.contains("打出"), "大字里不再出现「打出」（那是副标题的事）")
+	_check(sub.text.begins_with(want_type),
+		"副标题首位是牌型名（实际 %s，期望以「%s」开头）" % [sub.text, want_type])
+	_check(sub.get_theme_font_size("font_size") == 10,
+		"副标题 10 号字（实际 %d）" % sub.get_theme_font_size("font_size"))
+	_check(not sub.text.contains("桌面: "), "副标题不再带「桌面: 」前缀（那段大字已删）")
 	_check(sub.text.contains("打出"), "副标题写「谁打出」（%s）" % sub.text)
 	_check(sub.text.contains("2 张"), "副标题写张数（%s）" % sub.text)
 	_check(sub.text.contains(cp.player_name), "副标题带出牌者名字（%s）" % sub.text)

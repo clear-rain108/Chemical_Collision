@@ -23,18 +23,24 @@ const RING_COLOR_CCW := Color(0.91, 0.55, 0.16, 0.95)  # 逆时针：橙（与�
 const RING_ARROW_ANGLES := [0.0, 180.0]                # 右极点 / 左极点
 const RING_ARC_STEP_DEG := 3.0           # 椭圆弧的折线步长
 
-# ---- 流动（§3.6-b）----
-const RING_FLOW_DEG_PER_SEC := 55.0      # 相位角速度：一圈 ≈ 6.5s（够慢才看得清方向）
+# ---- 流动（§3.6-b；§3.7 降速）----
+# 55°/s（一圈 6.5s）读起来像「加载中」的转圈，注意力被虚线本身吃掉；
+# 26°/s（一圈 13.8s）只是缓慢地「推着走」，看一眼就知道方向、又不会一直牵着眼睛。
+const RING_FLOW_DEG_PER_SEC := 26.0      # 相位角速度：一圈 ≈ 13.8s
 const RING_DOT_COUNT := 10               # 沿环流动的光点数（含头点）
 const RING_DOT_R := 3.5                  # 头点半径（尾迹按索引递减）
 const RING_DOT_FADE := 0.72              # 尾巴每格亮度衰减系数
 const RING_TAIL_STEP_DEG := 7.0          # 相邻光点的角度间隔（10 个点跨 63°）
 const RING_ARROW_PULSE := 0.25           # 箭头亮度呼吸幅度（0.75 .. 1.0）
+# 呼吸周期单独计时：以前是 sin(相位 × 2)，相位一降速呼吸就跟着从 3.3s 拖到 6.9s，
+# 箭头会「僵」在那儿；现在它按自己的秒表走，与转速无关（§3.7）。
+const RING_ARROW_PERIOD := 3.4           # 箭头亮度一轮呼吸的秒数
 
 var _ui = null
 var node: Control = null
 var _clockwise: bool = true
 var _phase: float = 0.0                  # 流动相位（度，始终 0..360；纯渲染量）
+var _elapsed: float = 0.0                # 箭头呼吸的独立计时（秒，只增不回绕）
 var _sig: String = ""                    # 上次画的方向（同向不重画）
 
 
@@ -93,12 +99,24 @@ func tick(delta: float) -> void:
 		return
 	var dir: float = 1.0 if _clockwise else -1.0
 	_phase = fposmod(_phase + delta * RING_FLOW_DEG_PER_SEC * dir, 360.0)
+	_elapsed = maxf(0.0, _elapsed + delta)
 	node.queue_redraw()
 
 
 # 测试用：当前相位（0..360）
 func phase_deg() -> float:
 	return _phase
+
+
+# 箭头亮度呼吸（0.75 .. 1.0）：只跟 _elapsed 走，与相位 / 转速解耦
+func arrow_pulse() -> float:
+	return (1.0 - RING_ARROW_PULSE) \
+		+ RING_ARROW_PULSE * sin(TAU * _elapsed / RING_ARROW_PERIOD)
+
+
+# 测试用：把呼吸摆到指定秒数（不重画）
+func set_elapsed_sec(sec: float) -> void:
+	_elapsed = maxf(0.0, sec)
 
 
 # 测试用：流动光点数（绘制里不随帧增删）
@@ -161,8 +179,9 @@ func _on_draw() -> void:
 		var r: float = RING_DOT_R * (1.0 - 0.6 * float(k) / float(maxi(1, RING_DOT_COUNT - 1)))
 		node.draw_circle(LayoutScript.ring_point(deg) - origin, r,
 			Color(col.r, col.g, col.b, col.a * fade))
-	# 箭头亮度呼吸（每 3.25s 一轮）：让「方向」这一层的注意力略高于虚线
-	var pulse: float = (1.0 - RING_ARROW_PULSE) + RING_ARROW_PULSE * sin(deg_to_rad(_phase * 2.0))
+	# 箭头亮度呼吸（每 RING_ARROW_PERIOD = 3.4s 一轮）：让「方向」这一层的注意力略高于虚线。
+	# 周期走自己的秒表，不跟相位绑 —— 相位降速后呼吸仍是 3.4s 一轮，箭头不会僵住。
+	var pulse: float = arrow_pulse()
 	for deg in RING_ARROW_ANGLES:
 		var tri: PackedVector2Array = LayoutScript.ring_arrow(float(deg), _clockwise)
 		var local := PackedVector2Array()

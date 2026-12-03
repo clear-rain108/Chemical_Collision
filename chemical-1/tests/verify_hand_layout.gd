@@ -171,13 +171,11 @@ func _test_tutorial_layout(scene) -> void:
 	var tr := Rect2(tl.position, tl.size)
 
 	# 桌面小卡槽：牌桌框内的出牌槽可用区（M1 起由 Layout.table_slot_area() 给出，
-	# 原来是写死的 (20, 「桌面: …」下沿 + 4) 580 宽，和日志抽屉的展开区重叠）
-	var tbl = gp.get_node_or_null("TableLabel")
-	_check(tbl != null, "TableLabel 节点存在")
-	if tbl:
-		var slot: Rect2 = LayoutScript.table_slot_area()
-		_check(not slot.intersects(tr),
-			"教程文本不与出牌槽重叠 (tutorial=%s slot=%s)" % [str(tr), str(slot)])
+	# 原来是写死的 (20, 「桌面: …」下沿 + 4) 580 宽，和日志抽屉的展开区重叠）。
+	# §3.7 删掉 18 号大字后，出牌槽顶就是中央内容顶 287，仍远在教程文本底 284 之下。
+	var slot: Rect2 = LayoutScript.table_slot_area()
+	_check(not slot.intersects(tr),
+		"教程文本不与出牌槽重叠 (tutorial=%s slot=%s)" % [str(tr), str(slot)])
 
 	# 右侧日志区：曾经与教程文本同处一段时间，导致文字互相压盖
 	var lg = gp.get_node_or_null("LogLabel")
@@ -689,7 +687,7 @@ func _test_warning_toast(scene) -> void:
 			"toast 描边为警告红 (%s)" % str(sb.border_color))
 
 	for n in ["HandContainer", "ActionPanel", "CardInfoLabel", "InfoLabel",
-			"LogLabel", "TutorialLabel", "TableLabel", "DeckCountLabel"]:
+			"LogLabel", "TutorialLabel", "DeckCountLabel"]:
 		var c = gp.get_node_or_null(n)
 		if c == null or not c.visible:
 			continue
@@ -727,15 +725,19 @@ func _test_info_label_budget(scene) -> void:
 		"状态栏设了 %d 行上限（实际 %d）" % [scene.INFO_LABEL_MAX_LINES, info.max_lines_visible])
 	_check(info.clip_text, "状态栏开启 clip_text（超长也不越界）")
 
-	var table_lbl = scene.table_label
-	if table_lbl != null:
-		var info_bottom: float = info.position.y + info.size.y
-		_check(info_bottom <= table_lbl.position.y,
-			"状态栏底边 %.1f 不越过「桌面: …」顶边 %.1f" % [info_bottom, table_lbl.position.y])
-		_check(Rect2(table_lbl.position, table_lbl.size) == LayoutScript.table_text_rect(),
-			"「桌面: …」搬进牌桌框标题行 %s（实际 %s）"
-				% [str(LayoutScript.table_text_rect()),
-					str(Rect2(table_lbl.position, table_lbl.size))])
+	# §3.7：18 号「桌面: …」大字已删除，中央第一行就是小卡行（顶 287）；
+	# 状态栏底 60 与它之间还隔着席位卡带，两者绝不可能叠。
+	var content_top: float = LayoutScript.table_content_rect().position.y
+	var info_bottom: float = info.position.y + info.size.y
+	_check(info_bottom <= content_top,
+		"状态栏底边 %.1f 不越过中央内容顶边 %.1f" % [info_bottom, content_top])
+	_check(scene.find_child("TableLabel", true, false) == null,
+		"18 号牌型大字已删除（§3.7：牌型名并入副标题）")
+	var sub_lbl: Label = scene.table_sub_label
+	_check(sub_lbl != null
+			and Rect2(sub_lbl.position, sub_lbl.size) == LayoutScript.table_sub_rect(),
+		"副标题仍在 Layout.table_sub_rect() 上（%s）"
+			% str(LayoutScript.table_sub_rect()))
 
 	var before_text: String = info.text
 	var before_lines: int = info.get_line_count()

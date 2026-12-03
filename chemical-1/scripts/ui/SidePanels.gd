@@ -272,49 +272,57 @@ func _clear_net_over_notice() -> void:
 
 
 # -------- 搬运自 scripts/GameUI.gd 第 3496-3576 行 --------
+# §3.7：提示行改成「有话说才出场」。环下常驻的那句「提示: 可用牌型…」每帧都在喊，
+# 把中央好不容易留出的空白又填满了 —— 现在它只写进 text（15+ 份测试还在读），节点隐藏；
+# ⚠终止 / 观战 / 等待 / 交接 / 提示按钮这五类才真正显示。
+func _show_card_info(txt: String) -> void:
+	_ui.card_info_label.text = txt
+	_ui.card_info_label.visible = txt != ""
+
+
 func _update_card_info_label() -> void:
 	if not _ui.card_info_label or not _ui.game_manager: return
 	# 联机终止（房主收房 / 失联 / 状态分叉）：这句优先于一切回合提示。
 	# 不挡的话下一帧就被「等待 X 行动…」盖掉，原因只剩 toast 里闪 2.5 秒（D20）
 	if _ui._net_over_notice != "":
-		_ui.card_info_label.text = "⚠ " + _ui._net_over_notice
+		_show_card_info("⚠ " + _ui._net_over_notice)
 		return
 	var pi: int = _ui.game_manager.get_current_player_index()
 	var cp = _ui.game_manager.get_current_player()
 	if cp == null:
-		_ui.card_info_label.text = ""
+		_show_card_info("")
 		return
 	# 联机（Step 3，D6）：视角与「可用牌型」都只按自己的座位算 ——
 	# 用当前行动者的下标去查 get_available_patterns() 就是白送别人手牌情报。
 	if _ui.net_session != null:
 		if _ui.net_session.is_watcher():
-			_ui.card_info_label.text = "观战中：不显示任何玩家的手牌"
+			_show_card_info("观战中：不显示任何玩家的手牌")
 			return
 		cp = _ui._view_player()
 		if cp == null:
-			_ui.card_info_label.text = ""
+			_show_card_info("")
 			return
 		if not _ui._net_can_operate():
 			if _ui.action_router != null and _ui.action_router.awaiting_reply():
-				_ui.card_info_label.text = "已提交，等待主机裁决…"
+				_show_card_info("已提交，等待主机裁决…")
 			else:
 				var actor = _ui.game_manager.get_current_player()
 				var who: String = actor.player_name if actor != null else "对手"
-				_ui.card_info_label.text = "等待 %s 行动中… 现在不是你的回合，手牌仅供查看" % who
+				_show_card_info("等待 %s 行动中… 现在不是你的回合，手牌仅供查看" % who)
 			return
 		pi = int(_ui.net_session.my_seat)
 	if cp.is_ai:
 		# 手牌区此时显示玩家自己的牌（只读），这里说明在等谁，
 		# 否则玩家会误以为界面卡住
-		_ui.card_info_label.text = "等待 %s 行动中… 现在不是你的回合，手牌仅供查看" % cp.player_name
+		_show_card_info("等待 %s 行动中… 现在不是你的回合，手牌仅供查看" % cp.player_name)
 		return
 	# 热座：手牌还盖着，先说清楚该把屏幕交给谁
 	if _ui._hotseat_handoff_pending():
-		_ui.card_info_label.text = "轮到 %s：请把屏幕交给 TA，自行点击上方按钮查看手牌" % cp.player_name
+		_show_card_info("轮到 %s：请把屏幕交给 TA，自行点击上方按钮查看手牌" % cp.player_name)
 		return
 	# 一次性提示（重排完成等）：只显示到下一次刷新，不占用提示按钮的状态
 	if _ui._reorder_tip != "":
-		_ui.card_info_label.text = _ui._reorder_tip
+		_show_card_info(_ui._reorder_tip)
 		_ui._reorder_tip = ""
 		return
 	# 提示（P6）：_apply_hint() 写入的建议优先于默认「可用牌型」，
@@ -323,11 +331,13 @@ func _update_card_info_label() -> void:
 		if _ui._hint_owner == pi \
 				and _ui._hint_hand_size == cp.hand.size() \
 				and _ui._hint_order_sig == _ui._hand_order_sig(cp):
-			_ui.card_info_label.text = _ui._hint_text
+			_show_card_info(_ui._hint_text)
 			return
 		_ui._clear_hint()
 	var hint = _ui.game_manager.get_available_patterns(pi)
+	# 默认文案：照旧写进 text（测试读），但不出场
 	_ui.card_info_label.text = "提示: " + hint
+	_ui.card_info_label.visible = false
 
 
 func _update_deck_count() -> void:

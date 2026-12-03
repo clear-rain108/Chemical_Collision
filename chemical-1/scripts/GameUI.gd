@@ -122,8 +122,7 @@ var status_bar_label: Label = null      # 状态栏第一行（第 N 回合 · �
 var status_owner_label: Label = null    # 状态栏第二行左（牌权：谁 + 人机/❄/⏸）
 var status_dir_label: Label = null      # 状态栏第二行中（出牌方向 · 顺/逆时针）
 var hand_label: Label = null            # 手牌小标题（「我的手牌: 8/16」，承接状态栏删掉的手牌数）
-var table_label: Label = null           # 桌面大字（§3.2：18 号牌型名「桌面: 族炸」/「桌面: 空」）
-var table_sub_label: Label = null       # 桌面副标题（§3.2：谁打出 · 几张 · 化学式 / 标记）
+var table_sub_label: Label = null       # 桌面副标题（§3.7：牌型名 · 谁打出 · 几张 · 化学式 / 标记）
 var table_frame: Panel = null           # 桌面底板（§1：整张桌子 16..1136 × 68..466）
 var discard_chip: Panel = null          # 弃牌计数 chip（§3.2：牌库堆正下方，只写张数不画牌面）
 var discard_chip_label: Label = null    # chip 上的「弃牌 N」
@@ -579,11 +578,10 @@ func _setup_pages() -> void:
 		hand_container = game_page.get_node_or_null("HandContainer")
 		info_label = game_page.get_node_or_null("InfoLabel")
 		# 状态栏几何只有 4 行（y=62~150，14px 字）；历史 bug：_show_info() 把拒绝原因拼在后面，
-		# 第 5 行开始溢出到 y=152 的「桌面: …」上（P14-E 真机截图）。引擎级兜底，别再溢出。
+		# 第 5 行开始溢出（P14-E 真机截图）。引擎级兜底，别再溢出。
 		if info_label:
 			info_label.max_lines_visible = INFO_LABEL_MAX_LINES
 			info_label.clip_text = true
-		table_label = game_page.get_node_or_null("TableLabel")
 		hand_label = game_page.get_node_or_null("HandLabel")
 		log_label = game_page.get_node_or_null("LogLabel")
 		_ensure_log_panel()
@@ -1473,11 +1471,9 @@ func _update_table_label() -> void:
 func _table_type_color(pat: int) -> Color:
 	return ui_table._table_type_color(pat)
 
-func _set_table_text(txt: String, pat: int) -> void:
-	ui_table._set_table_text(txt, pat)
 
-func _tween_table_label_reveal() -> void:
-	ui_table._tween_table_label_reveal()
+func _set_table_sub_text(txt: String, pat: int = -1) -> void:
+	ui_table._set_table_sub_text(txt, pat)
 
 
 # -------- 以下方法已搬进 scripts/ui/CardMotion.gd（Slice 2a 纯搬运，这里只留同名转发） --------

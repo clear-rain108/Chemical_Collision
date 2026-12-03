@@ -301,18 +301,20 @@ func _test_hand_and_table_motion(scene) -> void:
 	var tw = hb2.get_meta("scale_tween", false)
 	_check(not (tw is Tween and tw.is_valid() and tw.is_running()), "重排后不残留缩放补间")
 
-	# 桌面文字：按牌型上色 + 换行淡入
+	# 桌面副标题：按牌型上色 + 换行淡入（§3.7 起牌型名就在这一行）
 	var c_comp: Color = scene._table_type_color(CardPatternsScript.CardPattern.COMPOUND)
 	var c_bomb: Color = scene._table_type_color(CardPatternsScript.CardPattern.CLAN_BOMB)
 	var c_seq: Color = scene._table_type_color(CardPatternsScript.CardPattern.SEQUENCE)
 	_check(c_comp.g > c_comp.r and c_bomb.r > c_bomb.g and c_seq.b > c_seq.g,
 		"牌型配色可区分：化合物偏绿 / 族炸偏红 / 顺序偏紫")
-	scene._set_table_text("桌面: 测试化合物", CardPatternsScript.CardPattern.COMPOUND)
-	_check(scene.table_label.modulate.a < 0.5, "桌面文字换行时从半透明开始淡入")
-	await _wait_meta_tween(scene.table_label, "reveal_tween")
-	_check(abs(scene.table_label.modulate.a - 1.0) < 0.01, "桌面文字淡入收敛到不透明")
-	scene._set_table_text("桌面: 测试化合物", CardPatternsScript.CardPattern.COMPOUND)
-	_check(scene.table_label.modulate.a >= 0.99, "文本未变化时不重播淡入（否则每帧刷新都闪）")
+	scene._set_table_sub_text("化合物 · 测试 · 2 张", CardPatternsScript.CardPattern.COMPOUND)
+	_check(scene.table_sub_label.modulate.a < 0.5, "桌面文字换行时从半透明开始淡入")
+	_check(scene.table_sub_label.get_theme_color("font_color").is_equal_approx(c_comp),
+		"桌面文字按牌型上色（%s）" % str(scene.table_sub_label.get_theme_color("font_color")))
+	await _wait_meta_tween(scene.table_sub_label, "reveal_tween")
+	_check(abs(scene.table_sub_label.modulate.a - 1.0) < 0.01, "桌面文字淡入收敛到不透明")
+	scene._set_table_sub_text("化合物 · 测试 · 2 张", CardPatternsScript.CardPattern.COMPOUND)
+	_check(scene.table_sub_label.modulate.a >= 0.99, "文本未变化时不重播淡入（否则每帧刷新都闪）")
 
 	# 小卡入场：0.9 → 1.0 + 淡入，且 position 一个像素都不动（槽位是布局真值）
 	var mini = scene._build_mini_card_button(scene.game_manager.get_current_player().hand[0])

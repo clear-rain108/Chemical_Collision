@@ -1,8 +1,8 @@
 # ============================================================
 # scripts/ui/TableArea.gd
 # 顶部状态栏（三行：回合·阶段 / 牌权 / 出牌方向）+ 桌面底板（§1：内层虚线框 / 周期表网格 /
-# 中央内容：牌型大字 + 出牌槽 + 副标题 + 牌库堆 + 弃牌 chip）+ 桌面迷你卡槽。
-# 状态（status_bar_label / table_label / table_card_buttons / _table_sig）留在 root ——
+# 中央内容：出牌槽 + 副标题 + 牌库堆 + 弃牌 chip）+ 桌面迷你卡槽。
+# 状态（status_bar_label / table_sub_label / table_card_buttons / _table_sig）留在 root ——
 # _refresh_ui 编排与 _update_info_label 都要读。
 #
 # 由 tools/move_funcs.gd 从 scripts/GameUI.gd 机械搬运（Slice 3，纯搬运）。
@@ -29,7 +29,7 @@ func _init(ui) -> void:
 # 八之二·五、桌面底板（§1）：整张桌子 + 内层虚线框 + 周期表网格 + 牌库堆
 # ============================================================
 # 为什么要把底板插在 GamePage 的第 1 个位置（GameBackground 之后）：
-#   底板是「桌面」，必须压在所有静态文字（InfoLabel / TableLabel / TutorialLabel）
+#   底板是「桌面」，必须压在所有静态文字（InfoLabel / TableSubLabel / TutorialLabel）
 #   与运行时小卡（ContentLayer）之下 —— 挂在 ContentLayer 里就会盖住教程文本，
 #   挂在 GamePage 末尾会盖住状态栏。所以按树序插到背景之后、其余静态节点之前。
 # mouse_filter = IGNORE：它只是一块底色，绝不能吃手牌 / 按钮的点击。
@@ -56,8 +56,8 @@ func _build_table_decor() -> void:
 		board = TableInnerScript.new(_ui)
 	board.build(frame)
 
-	# §3.2 副标题：小卡行下面一行 10 号灰字（谁打出 · 几张 · 化学式 / 标记）。
-	# 大字从此只写牌型名，具体信息全在这里 —— 原来全挤在一行 13 号字里，越长越难扫。
+	# §3.2 副标题：小卡行下面一行 10 号字（§3.7 起牌型名也在这一行最前）。
+	# 原来三条信息（牌型 / 谁打出 / 几张）全挤在一行 13 号字里，越长越难扫。
 	var sub_rect: Rect2 = LAYOUT.table_sub_rect()
 	var sub := Label.new()
 	sub.name = "TableSubLabel"
@@ -398,8 +398,10 @@ func _format_player_status() -> String:
 
 
 # -------- 搬运自 scripts/GameUI.gd 第 3301-3415 行 --------
+# §3.7：18 号牌型大字已删除，牌型名并入副标题首位（本函数名保留 —— GameUI 门面
+# 与多份测试都在调 _update_table_label()，改名的收益为零）。
 func _update_table_label() -> void:
-	if not _ui.table_label or not _ui.game_manager: return
+	if not _ui.table_sub_label or not _ui.game_manager: return
 
 	if _ui.game_manager.get_table_player_index() >= 0:
 		var p = _ui.game_manager.get_players()[_ui.game_manager.get_table_player_index()]
@@ -410,11 +412,11 @@ func _update_table_label() -> void:
 			pat = _ui.CardPatternsScript.detect_pattern(cards)
 		var pn = _ui.CardPatternsScript.get_pattern_name(pat)
 		var en = _ui.CardPatternsScript.get_element_display(cards)
-		# 大字只写牌型名（§3.2）：这一手「是什么」放最大，其余信息进副标题
-		_set_table_text("桌面: " + pn, pat)
 
-		# 副标题（10 号灰）：谁打出 · 几张 · 元素串 / 化学式 · 各种标记
+		# 副标题（10 号）：牌型名 · 谁打出 · 几张 · 元素串 / 化学式 · 各种标记
+		# 牌型名排第一 —— 它是「这一手是什么」，只是不再单独占一行大字。
 		var sub: Array = []
+		sub.append(pn)
 		sub.append("%s 打出" % p.player_name)
 		sub.append("%d 张" % cards.size())
 		if en != "": sub.append(en)
@@ -432,7 +434,7 @@ func _update_table_label() -> void:
 		if _ui.game_manager.is_compound_legalized(cards) \
 				and pat == _ui.CardPatternsScript.CardPattern.COMPOUND: sub.append("（投票认定）")
 		if _ui.game_manager.is_clan_bomb_chain_active(): sub.append("⚠接炸中")
-		_set_table_sub_text(" · ".join(sub))
+		_set_table_sub_text(" · ".join(sub), pat)
 
 		# 为桌面迷你卡牌计算每个元素的化合价
 		var card_valences: Dictionary = {}
@@ -515,9 +517,9 @@ func _update_table_label() -> void:
 	else:
 		_clear_mini_cards()
 		_ui._table_sig = ""
-		_set_table_text("桌面: 空", -1)
-		# 空桌不留上一手的副标题（否则「人机 1 打出 · 3 张」会和「桌面: 空」同屏）
-		_set_table_sub_text("")
+		# 空桌：副标题整行清空（§3.7 —— 原来那句「桌面: 空」已经没有了；
+		# 空桌本来就不需要中央有任何字）
+		_set_table_sub_text("", -1)
 
 
 
@@ -534,27 +536,15 @@ func _table_type_color(pat: int) -> Color:
 	return _ui.TABLE_TEXT_COLOR                                                          # 单质 / 空桌
 
 
-func _set_table_text(txt: String, pat: int) -> void:
-	if _ui.table_label == null or not is_instance_valid(_ui.table_label):
-		return
-	var changed: bool = _ui.table_label.text != txt
-	_ui.table_label.text = txt
-	# §3.2：大字固定 18 号（空桌也 18 —— 同一行高度不变，小卡行就不会上下跳）。
-	# 这里再写一次字号是防「场景文件被人改回 13」：Layout.TABLE_TITLE_H=26 是 18 号字的字面行高。
-	if _ui.table_label.get_theme_font_size("font_size") != 18:
-		_ui.table_label.add_theme_font_size_override("font_size", 18)
-	_ui.table_label.add_theme_color_override("font_color", _table_type_color(pat))
-	if changed:
-		_tween_table_label_reveal()
-
-
-# 副标题（§3.2）单独一个入口：不改字号 / 颜色（10 号灰是常量），
-# 但换字时和大字一起淡入 —— 两块字是「同一手牌」的两行，一个淡一个瞬移会看着别扭。
-func _set_table_sub_text(txt: String) -> void:
+# 副标题（§3.7）：整行 10 号，颜色跟牌型走（空桌 / 单质 = 灰）。
+# 换字时淡入 —— 桌面是全场视线焦点，"啪"一下换掉容易被当成误刷。
+func _set_table_sub_text(txt: String, pat: int = -1) -> void:
 	if _ui.table_sub_label == null or not is_instance_valid(_ui.table_sub_label):
 		return
 	var changed: bool = _ui.table_sub_label.text != txt
 	_ui.table_sub_label.text = txt
+	_ui.table_sub_label.add_theme_color_override("font_color",
+		_ui.TABLE_SUB_COLOR if pat < 0 else _table_type_color(pat))
 	if not changed:
 		return
 	var old = _ui.table_sub_label.get_meta("reveal_tween", false)
@@ -565,20 +555,6 @@ func _set_table_sub_text(txt: String) -> void:
 	tw.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tw.tween_property(_ui.table_sub_label, "modulate:a", 1.0, _ui.TABLE_REVEAL_MS / 1000.0)
 	_ui.table_sub_label.set_meta("reveal_tween", tw)
-
-
-# 淡入而不是瞬间换字：桌面是全场视线焦点，"啪"一下换掉容易被当成误刷
-func _tween_table_label_reveal() -> void:
-	if _ui.table_label == null or not is_instance_valid(_ui.table_label):
-		return
-	var old = _ui.table_label.get_meta("reveal_tween", false)
-	if old is Tween and old.is_valid():
-		old.kill()
-	_ui.table_label.modulate = Color(1, 1, 1, 0.15)
-	var tw = _ui.create_tween()
-	tw.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tw.tween_property(_ui.table_label, "modulate:a", 1.0, _ui.TABLE_REVEAL_MS / 1000.0)
-	_ui.table_label.set_meta("reveal_tween", tw)
 
 
 # ============================================================

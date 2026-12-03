@@ -1,27 +1,27 @@
 # ============================================================
 # tests/verify_seats.gd
-# 席位卡（§2）回归锁
+# 席位卡（§2 / §3.7）回归锁
 #
-#   1) 几何：seat_rects() 三档（1~3 张大卡 / 4 张紧凑一行 / 5~7 张加第二行），
-#      张张落在 16..824 × 62..186 自由带里，第二行让开日志抽屉
-#   1b) 围坐姿态（§3.6-a）：seat_poses() 中间那张抬高 6 + 左右各内倾 2°，
-#      旋转后的 AABB 仍在 68..186 里；紧凑卡只倾斜不抬升；卡节点 pivot 在中心
+#   1) 几何：seat_rects() 三档（1~3 张 180×86 / 4 张 160×76 / 5~7 张 104×52），
+#      卡心沿一道上凸弧等分，卡底一律 182，张张落在 44..816 × 62..186 里、互不重叠
+#   1b) 弧（§3.7）：两端最低、中间最高、左右对称、卡心等距；弧幅 24 / 34 / 46 按档给
 #   2) 卡内几何：seat_metrics() 的头像 / 名字 / 手牌数 / 牌背堆 / 圆点都在卡内，
-#      紧凑卡按高度等比缩放（0.75）且字号有下限
+#      按高度等比缩放（0.83 / 0.73 / 0.50）且字号有下限；5~7 人的小卡不画牌背堆
 #   3) 节点：SeatLayer 挂在 GamePage 上、不吃点击、树序在牌桌框 / 方向环之后、
-#      ContentLayer 之前；重复 build() 不重复建节点
+#      ContentLayer 之前；重复 build() 不重复建节点；卡不旋转（§3.7 弃倾斜）
 #   4) 实况：卡数 = 玩家数 - 1、不含自己、名字与手牌数跟数据走
 #   5) 当前行动者：卡描边换绿 + 头像绿圈 + 右下小圆点；换人后跟着换
 #   6) 复用：内容签名没变时一个节点都不重建（AI 每手都走 _refresh_ui）
-#   7) 徽章：冷却 ❄ / 已过 ⏸ / 接炸中 ⚠（只标族炸主人）
-#   8) 退休：InfoLabel 隐藏；「桌面: …」搬进牌桌框标题行（Layout.table_text_rect()），
-#      §3.2 起该行是 18 号牌型大字，「桌面」四字小标题（TableTitleLabel）已彻底删除
+#   7) 徽章：冷却「冷」/ 已过「过」/ 接炸中「炸」（只标族炸主人）
+#   8) 退休：InfoLabel 隐藏；18 号牌型大字（TableLabel）整块删除（§3.7），
+#      牌型名并入副标题 TableSubLabel 首位
 #
 # 运行：godot --headless --path . -s tests/verify_seats.gd
 # ============================================================
 extends SceneTree
 
 const LayoutScript = preload("res://scripts/ui/Layout.gd")
+const CardPatternsScript = preload("res://scripts/CardPatterns.gd")
 
 var fails: int = 0
 var scene = null
@@ -47,6 +47,12 @@ func _rect(node: Control) -> Rect2:
 	return Rect2(node.position, node.size)
 
 
+# 逐像素比矩形（float32 存储 vs Layout 的 float64：155.3333 直接用 == 会假红）
+func _same_rect(a: Rect2, b: Rect2) -> bool:
+	return _approx(a.position.x, b.position.x) and _approx(a.position.y, b.position.y) \
+		and _approx(a.size.x, b.size.x) and _approx(a.size.y, b.size.y)
+
+
 func _run():
 	scene = load("res://Main.tscn").instantiate()
 	root.add_child(scene)
@@ -54,10 +60,11 @@ func _run():
 	await process_frame
 
 	_test_geometry()
-	_test_poses()
+	_test_arc()
 	_test_metrics()
 	_test_node()
 	await _test_live()
+	await _test_small_cards_live()
 	_test_active_follow()
 	_test_reuse()
 	_test_badges()
@@ -73,63 +80,62 @@ func _run():
 # ---------------- 1. 卡位几何 ----------------
 func _test_geometry() -> void:
 	_check(LayoutScript.seat_rects(0).is_empty(), "0 个人机 → 不画卡")
+	# 1 张：180×86，卡心在 44..816 里居中（x = 340），不抬（没有「一排」可弧）
 	var one: Array = LayoutScript.seat_rects(1)
-	_check(one.size() == 1 and one[0] == Rect2(44, 78, 220, 104),
-		"1 个人机 → v7 左列大卡 %s" % str(one[0] if one.size() == 1 else "无"))
+	_check(one.size() == 1 and one[0] == Rect2(340, 96, 180, 86),
+		"1 个人机 → 居中一张 180×86（%s）" % str(one[0] if one.size() == 1 else "无"))
+	# 2 张：贴住弧的两端，一样高（弧幅在两端为 0）
 	var two: Array = LayoutScript.seat_rects(2)
 	_check(two.size() == 2, "2 个人机 → 2 张卡")
 	if two.size() == 2:
-		_check(two[0].size == Vector2(220, 104) and two[1].size == Vector2(220, 104),
-			"3 人局：两张都是 220×104 大卡")
-		_check(_approx(two[1].position.x, 596.0), "右卡 x = 596（避开 824 起的警告 toast）")
-		_check(two[1].end.x <= 824.0, "右卡右沿 %.0f ≤ 824" % two[1].end.x)
+		_check(two[0].size == Vector2(180, 86) and two[1].size == Vector2(180, 86),
+			"3 人局：两张都是 180×86")
+		_check(_approx(two[0].position.x, 44.0) and _approx(two[1].end.x, 816.0),
+			"两张贴住弧的两端（x 44 / 右沿 %.0f）" % two[1].end.x)
+		_check(_approx(two[0].position.y, two[1].position.y),
+			"两张一样高（n = 2 时弧幅为 0，%.0f）" % two[0].position.y)
 		_check(not two[0].intersects(two[1]), "左右两张卡不相交")
-	# 3 张：仍是大卡，在 44..816 里均分（三张一字排开，不缩水、不重叠）
+	# 3 张：中间那张抬到 72（弧顶），两端 96；卡心等距
 	var three: Array = LayoutScript.seat_rects(3)
 	_check(three.size() == 3, "3 个人机 → 3 张卡")
 	if three.size() == 3:
-		var big_ok := true
-		for r in three:
-			if r.size != Vector2(220, 104) or not _approx(r.position.y, 78.0):
-				big_ok = false
-		_check(big_ok, "4 人局：3 张仍是 220×104 大卡（不缩水）")
-		_check(_approx(three[0].position.x, 44.0) and _approx(three[1].position.x, 320.0)
-				and _approx(three[2].position.x, 596.0),
-			"3 张 x = 44 / 320 / 596")
+		_check(_approx(three[1].position.x, 340.0),
+			"中间那张 x = 340（卡心 430 = 桌面中线，实际 %.0f）" % three[1].position.x)
+		_check(_approx(three[0].position.y, 96.0) and _approx(three[1].position.y, 72.0)
+				and _approx(three[2].position.y, 96.0),
+			"3 张 y = 96 / 72 / 96（弧幅 24，中间抬满）")
+		_check(_approx(three[1].get_center().x - three[0].get_center().x,
+				three[2].get_center().x - three[1].get_center().x),
+			"3 张卡心等距（%.1f）" % (three[1].get_center().x - three[0].get_center().x))
 		_check(not three[0].intersects(three[1]) and not three[1].intersects(three[2]),
 			"3 张两两不相交")
-		_check(_approx(three[1].position.x - three[0].end.x,
-				three[2].position.x - three[1].end.x),
-			"3 张间距相等（%.0f / %.0f）"
-				% [three[1].position.x - three[0].end.x, three[2].position.x - three[1].end.x])
-		_check(three[2].end.x <= 824.0, "最右一张右沿 %.0f ≤ 824" % three[2].end.x)
-	# 4 张起：紧凑一行，按可用宽度均分，右沿不超过 816
-	var compact: Array = LayoutScript.seat_rects(4)
-	_check(compact.size() == 4, "4 个人机 → 4 张紧凑卡")
-	var all_in_band := true
-	for r in compact:
-		if r.size != Vector2(168, 78) or r.end.x > 824.0 or r.position.y < 62.0:
-			all_in_band = false
-	_check(all_in_band, "紧凑卡都是 168×78，x 右沿 ≤ 824、顶 ≥ 62")
-	if compact.size() == 4:
-		_check(_approx(compact[3].end.x, 816.0), "第 4 张右沿 %.0f = 816（距 toast 8px）"
-			% compact[3].end.x)
-		_check(_approx(compact[1].position.x - compact[0].end.x,
-				compact[3].position.x - compact[2].end.x),
-			"4 张按可用宽度均分（间距 %.0f）" % (compact[1].position.x - compact[0].end.x))
-		_check(compact[0].position.y + compact[0].size.y <= 152.0,
-			"紧凑卡底 %.0f 停在「桌面」文案行 152 之上"
-				% (compact[0].position.y + compact[0].size.y))
-	# 5~7 张：第二行从 320 起（让开日志抽屉 312）
+	# 4 张：160×76，弧幅 34（卡更小 → 余量更大 → 弧更明显）
+	var mid: Array = LayoutScript.seat_rects(4)
+	_check(mid.size() == 4, "4 个人机 → 4 张卡")
+	if mid.size() == 4:
+		var mid_ok := true
+		for r in mid:
+			if r.size != Vector2(160, 76):
+				mid_ok = false
+		_check(mid_ok, "4 张都是 160×76（比大卡小一档）")
+		_check(_approx(mid[0].position.x, 44.0) and _approx(mid[3].end.x, 816.0),
+			"4 张贴住弧的两端（x 44 / 右沿 %.0f）" % mid[3].end.x)
+		_check(_approx(mid[1].position.y, 106.0 - 34.0 * (8.0 / 9.0), 0.05)
+				and _approx(mid[1].position.y, mid[2].position.y, 0.01),
+			"4 张：中间两张抬到 %.1f（两端 106、弧幅 34）" % mid[1].position.y)
+	# 5~7 张：104×52 一行放完（7 张 + 7.3px 间距是 772px 的硬上限）
 	var many: Array = LayoutScript.seat_rects(7)
 	_check(many.size() == 7, "7 个人机（8 人局）→ 7 张卡")
 	if many.size() == 7:
-		var row2_ok := true
-		for i in range(4, 7):
-			if many[i].position.y <= many[0].position.y or many[i].position.x < 320.0:
-				row2_ok = false
-		_check(row2_ok, "第 5~7 张换到第二行、x ≥ 320（不压日志抽屉）")
-		_check(many[6].end.x <= 824.0, "第二行最右一张右沿 %.0f ≤ 824" % many[6].end.x)
+		var small_ok := true
+		for r in many:
+			if r.size != Vector2(104, 52):
+				small_ok = false
+		_check(small_ok, "7 张都是 104×52（一行放完，不再换第二行）")
+		_check(_approx(many[0].position.x, 44.0) and _approx(many[6].end.x, 816.0),
+			"7 张贴住弧的两端（x 44 / 右沿 %.0f）" % many[6].end.x)
+		_check(_approx(many[6].position.x - many[5].end.x, 7.33, 0.05),
+			"7 张间距 %.1f（不重叠，也不挤成一片）" % (many[6].position.x - many[5].end.x))
 	# Layout 自检里也锁了席位带
 	var bad: Array = LayoutScript.band_violations()
 	_check(bad.is_empty(), "Layout.band_violations() 为空（%s）"
@@ -140,99 +146,121 @@ func _test_geometry() -> void:
 		"席位带 = 16..824 × 62..186（实际 %s）" % str(band))
 
 
-# ---------------- 1b. 围坐姿态（§3.6-a） ----------------
-func _test_poses() -> void:
-	_check(LayoutScript.seat_poses(0).is_empty(), "0 个人机 → 没有姿态")
-	var one: Array = LayoutScript.seat_poses(1)
-	_check(one.size() == 1 and _approx(float(one[0]["rot_deg"]), 0.0)
-			and Rect2(one[0]["rect"]) == LayoutScript.seat_rects(1)[0],
-		"1 张：不抬不斜（单人不排弧）")
-	var two: Array = LayoutScript.seat_poses(2)
-	_check(two.size() == 2
-			and _approx(float(two[0]["rot_deg"]), LayoutScript.SEAT_TILT_DEG)
-			and _approx(float(two[1]["rot_deg"]), -LayoutScript.SEAT_TILT_DEG),
-		"2 张：左 +%.1f° / 右 −%.1f°（都朝桌心）"
-			% [LayoutScript.SEAT_TILT_DEG, LayoutScript.SEAT_TILT_DEG])
-	var three: Array = LayoutScript.seat_poses(3)
-	_check(three.size() == 3, "3 张：seat_poses 也是 3 张（实际 %d）" % three.size())
-	if three.size() == 3:
-		var base_y: float = LayoutScript.seat_rects(3)[0].position.y
-		_check(_approx(float(three[0]["rot_deg"]), LayoutScript.SEAT_TILT_DEG)
-				and _approx(float(three[1]["rot_deg"]), 0.0)
-				and _approx(float(three[2]["rot_deg"]), -LayoutScript.SEAT_TILT_DEG),
-			"3 张：左 +2° / 中 0° / 右 −2°（中卡正对桌心）")
-		_check(_approx(float(three[0]["rect"].position.y), base_y)
-				and _approx(float(three[1]["rect"].position.y), base_y - LayoutScript.SEAT_ARC_LIFT)
-				and _approx(float(three[2]["rect"].position.y), base_y),
-			"3 张：只有中间那张抬 %.0f（两端不动 = 浅弧）" % LayoutScript.SEAT_ARC_LIFT)
-		_check(_approx(float(three[1]["rect"].position.y), 72.0),
-			"中卡 y = 72（%0.0f），AABB 顶 68.1 仍在底板 68 内"
-				% float(three[1]["rect"].position.y))
-		# 斜卡的四个角也得在席位带里（AABB 判定）
-		var aabb_ok := true
-		var aabb_msg := ""
-		for i in range(3):
-			var box: Rect2 = LayoutScript.seat_aabb(three[i]["rect"], float(three[i]["rot_deg"]))
-			if box.position.y < 68.0 or box.end.y > 186.0:
-				aabb_ok = false
-				aabb_msg = "第 %d 张 AABB y %.1f..%.1f" % [i + 1, box.position.y, box.end.y]
-		_check(aabb_ok, "3 张：旋转后的 AABB 都在 68..186 里 %s" % aabb_msg)
-	# 紧凑布局：只倾斜不抬升（第一行顶 72 已贴底板，再抬就出板）
-	for n in [4, 5, 7]:
-		var poses: Array = LayoutScript.seat_poses(n)
-		var base: Array = LayoutScript.seat_rects(n)
-		var same_y := true
-		var tilted := true
-		for i in range(poses.size()):
-			var r: Rect2 = poses[i]["rect"]
-			if not _approx(r.position.y, base[i].position.y) \
-					or not _approx(r.position.x, base[i].position.x):
-				same_y = false
-			if absf(float(poses[i]["rot_deg"])) > LayoutScript.SEAT_COMPACT_TILT + 0.01:
-				tilted = false
-		_check(same_y, "%d 张紧凑卡：不抬升、不挪位（两行布局的弧会断）" % n)
-		_check(tilted, "%d 张紧凑卡：内倾不超过 ±%.1f°"
-			% [n, LayoutScript.SEAT_COMPACT_TILT])
-	# 每行两端的内倾方向：最左正、最右负（行内只有 1 张时不斜）
-	var p4: Array = LayoutScript.seat_poses(4)
-	_check(_approx(float(p4[0]["rot_deg"]), LayoutScript.SEAT_COMPACT_TILT)
-			and _approx(float(p4[3]["rot_deg"]), -LayoutScript.SEAT_COMPACT_TILT),
-		"4 张：左端 +%.1f° / 右端 −%.1f°"
-			% [LayoutScript.SEAT_COMPACT_TILT, LayoutScript.SEAT_COMPACT_TILT])
-	_check(_approx(float(LayoutScript.seat_poses(5)[4]["rot_deg"]), 0.0),
-		"5 张：第二行只有一张 → 不斜")
-	# 5 张起第二行也在 AABB 里（x 不越 824、底不越 466）
-	var many: Array = LayoutScript.seat_poses(7)
-	var row2_ok := true
-	for i in range(4, many.size()):
-		var box: Rect2 = LayoutScript.seat_aabb(many[i]["rect"], float(many[i]["rot_deg"]))
-		if box.end.x > 824.0 or box.end.y > 466.0 or box.position.x < 16.0:
-			row2_ok = false
-	_check(row2_ok, "7 张：第二行旋转后 x ∈ 16..824、y 底 ≤ 466")
+# ---------------- 1b. 弧上等分（§3.7） ----------------
+func _test_arc() -> void:
+	# 三档尺寸 / 弧幅：卡越小、上下余量越大，弧给得越明显
+	_check(LayoutScript.seat_card_size(1) == Vector2(180, 86)
+			and LayoutScript.seat_card_size(3) == Vector2(180, 86),
+		"1~3 张 → 180×86")
+	_check(LayoutScript.seat_card_size(4) == Vector2(160, 76), "4 张 → 160×76")
+	_check(LayoutScript.seat_card_size(5) == Vector2(104, 52)
+			and LayoutScript.seat_card_size(7) == Vector2(104, 52), "5~7 张 → 104×52")
+	_check(_approx(LayoutScript.seat_arc_lift(3), 24.0)
+			and _approx(LayoutScript.seat_arc_lift(4), 34.0)
+			and _approx(LayoutScript.seat_arc_lift(7), 46.0),
+		"弧幅 24 / 34 / 46")
+	# 弧的形状：两端最低、中间最高、左右对称、两端卡底 = 182
+	for n in [2, 3, 5, 6, 7]:
+		var rects: Array = LayoutScript.seat_rects(n)
+		var base: float = rects[0].position.y
+		var top_ok := true
+		var bottom_ok := true
+		var sym_ok := true
+		var mid_lifted := false
+		for i in range(rects.size()):
+			if rects[i].position.y > base + 0.01:
+				top_ok = false
+			if rects[i].end.y > 182.01:
+				bottom_ok = false
+			if rects[i].position.y < base - 0.5:
+				mid_lifted = true
+			if not _approx(rects[i].position.y,
+					rects[rects.size() - 1 - i].position.y, 0.5):
+				sym_ok = false
+		_check(top_ok, "%d 张：两端最低（基准线 %.0f）" % [n, base])
+		_check(bottom_ok, "%d 张：卡底都不越过 182" % n)
+		_check(mid_lifted or n == 2,
+			"%d 张：中间确实抬起来了（n = 2 时没有「中间」，弧幅自然为 0）" % n)
+		_check(_approx(rects[0].end.y, 182.0) and _approx(rects[rects.size() - 1].end.y, 182.0),
+			"%d 张：两端卡底 = 182（%.0f / %.0f）"
+				% [n, rects[0].end.y, rects[rects.size() - 1].end.y])
+		_check(sym_ok, "%d 张：弧左右对称" % n)
+	# 卡心等分 + 正中一张落在桌面中线
+	var many: Array = LayoutScript.seat_rects(7)
+	var step: float = many[1].get_center().x - many[0].get_center().x
+	var even := true
+	for i in range(1, many.size()):
+		if not _approx(many[i].get_center().x - many[i - 1].get_center().x, step, 0.01):
+			even = false
+	_check(even, "7 张：卡心等分（步距 %.1f）" % step)
+	_check(_approx(many[3].get_center().x, 430.0),
+		"7 张：正中间那张卡心 = 430（桌面中线，实际 %.1f）" % many[3].get_center().x)
+	# 弧顶不许顶出桌面底板（68），弧底不许压到抽屉 / 教程文本（186）
+	var y_min: float = 9999.0
+	var y_max: float = -9999.0
+	for n in [1, 2, 3, 4, 5, 6, 7]:
+		for r in LayoutScript.seat_rects(n):
+			y_min = minf(y_min, r.position.y)
+			y_max = maxf(y_max, r.end.y)
+	_check(y_min >= LayoutScript.TABLE_TOP,
+		"所有档位的最高卡顶 %.0f 仍在底板顶 %.0f 之下" % [y_min, LayoutScript.TABLE_TOP])
+	_check(y_max <= LayoutScript.SEAT_BAND_BOTTOM,
+		"所有档位的卡底 %.0f 都停在 %.0f 之上" % [y_max, LayoutScript.SEAT_BAND_BOTTOM])
 
 
 # ---------------- 2. 卡内几何 ----------------
 func _test_metrics() -> void:
+	# 1~3 人：180×86 → 0.83
 	var big: Rect2 = LayoutScript.seat_rects(2)[0]
 	var mb: Dictionary = LayoutScript.seat_metrics(big)
-	_check(_approx(mb["scale"], 1.0), "大卡缩放 = 1.0（实际 %.2f）" % mb["scale"])
-	_check(_approx(mb["avatar_r"], 20.0), "头像半径 20（实际 %.1f）" % mb["avatar_r"])
+	_check(_approx(mb["scale"], 86.0 / 104.0, 0.01),
+		"大卡缩放 = 86/104 ≈ 0.83（实际 %.2f）" % mb["scale"])
+	_check(_approx(mb["avatar_r"], 20.0 * 86.0 / 104.0, 0.01),
+		"头像半径 %0.1f（20 × 缩放）" % mb["avatar_r"])
 	_check(big.grow(0.01).has_point(mb["avatar_center"]), "头像圆心在卡内 %s" % str(mb["avatar_center"]))
 	_check(big.encloses(Rect2(mb["name_rect"])), "名字行在卡内 %s" % str(mb["name_rect"]))
 	_check(big.encloses(Rect2(mb["count_rect"])), "手牌数在卡内 %s" % str(mb["count_rect"]))
-	_check(int(mb["name_font"]) == LayoutScript.SEAT_NAME_FONT,
-		"大卡名字字号 = %d（实际 %d）" % [LayoutScript.SEAT_NAME_FONT, int(mb["name_font"])])
-	# 紧凑卡：等比缩到 0.75，字号降档但有下限
-	var small: Rect2 = LayoutScript.seat_rects(4)[0]
+	_check(int(mb["name_font"]) == 13,
+		"大卡名字字号 13（缓曲线 13 × 0.97，实际 %d）" % int(mb["name_font"]))
+	_check(bool(mb["pile_visible"]), "大卡画牌背堆")
+	# 4 人：160×76 → 0.73
+	var mid: Rect2 = LayoutScript.seat_rects(4)[0]
+	var mm: Dictionary = LayoutScript.seat_metrics(mid)
+	_check(_approx(mm["scale"], 76.0 / 104.0, 0.01),
+		"4 人卡缩放 = 76/104 ≈ 0.73（实际 %.2f）" % mm["scale"])
+	_check(int(mm["name_font"]) < int(mb["name_font"]),
+		"4 人卡名字字号降档（%d < %d）" % [int(mm["name_font"]), int(mb["name_font"])])
+	_check(mid.encloses(Rect2(mm["name_rect"])) and mid.encloses(Rect2(mm["count_rect"])),
+		"4 人卡名字行 / 手牌数都在卡内")
+	_check(bool(mm["pile_visible"]), "4 人卡仍画牌背堆（0.73 ≥ 0.6）")
+	# 5~7 人：104×52 → 0.50，字号有下限、两行不叠、不画牌背堆
+	var small: Rect2 = LayoutScript.seat_rects(7)[0]
 	var ms: Dictionary = LayoutScript.seat_metrics(small)
-	_check(_approx(ms["scale"], 0.75), "紧凑卡缩放 0.75（实际 %.2f）" % ms["scale"])
-	_check(int(ms["name_font"]) < int(mb["name_font"]),
-		"紧凑卡名字字号降档（%d < %d）" % [int(ms["name_font"]), int(mb["name_font"])])
+	_check(_approx(ms["scale"], 0.5), "小卡缩放 = 52/104 = 0.50（实际 %.2f）" % ms["scale"])
 	_check(int(ms["name_font"]) >= 9 and int(ms["count_font"]) >= 8,
-		"紧凑卡字号有下限（名字 %d / 手牌 %d）" % [int(ms["name_font"]), int(ms["count_font"])])
-	_check(small.encloses(Rect2(ms["name_rect"])), "紧凑卡名字行在卡内")
-	# 牌背堆：4 张按 step 错开，最右一张仍在卡内
+		"小卡字号有下限（名字 %d / 手牌 %d）" % [int(ms["name_font"]), int(ms["count_font"])])
+	_check(small.encloses(Rect2(ms["name_rect"])), "小卡名字行在卡内 %s" % str(ms["name_rect"]))
+	_check(small.encloses(Rect2(ms["count_rect"])), "小卡手牌数在卡内 %s" % str(ms["count_rect"]))
+	_check(float(ms["count_rect"].position.y) >= float(ms["name_rect"].position.y) + 18.0,
+		"小卡两行不叠（名字顶 %.0f，手牌数顶 %.0f —— 12 号字墨高 17）"
+			% [float(ms["name_rect"].position.y), float(ms["count_rect"].position.y)])
+	_check(not bool(ms["pile_visible"]), "5~7 人的小卡不画牌背堆（13×16 只是噪点）")
+	_check(float(ms["dot_r"]) >= 3.0, "小卡的行动圆点不小于 3px（实际 %.1f）" % ms["dot_r"])
+	_check(_approx(float(mm["dot_r"]), 5.0 * 76.0 / 104.0, 0.01),
+		"4 人卡的圆点按缩放走（%.1f）" % mm["dot_r"])
+	# 徽章列（三枚竖排）整列落在卡内，且行距不小于字高（否则「冷 / 过 / 炸」会叠在一起）
 	for m_pair in [[big, mb], [small, ms]]:
+		var r: Rect2 = m_pair[0]
+		var m: Dictionary = m_pair[1]
+		var bh: float = maxf(float(m["badge_size"]), 15.0)
+		var last: float = float(m["badge_y0"]) + float(m["badge_step"]) * 2.0 + bh
+		_check(last <= r.end.y + 0.01,
+			"三枚徽章整列落在卡内（底 %.1f ≤ %.1f）" % [last, r.end.y])
+		_check(float(m["badge_step"]) >= bh - 0.01,
+			"徽章行距 %.1f ≥ 字高 %.1f（不叠字）" % [m["badge_step"], bh])
+	# 牌背堆（只在显示它的档位上量）：4 张按 step 错开，最右一张仍在卡内，
+	# 而且堆顶必须让过「手牌 N」那一行文字（4 人档卡只有 76 高，最容易压上去）
+	for m_pair in [[big, mb], [mid, mm]]:
 		var r: Rect2 = m_pair[0]
 		var m: Dictionary = m_pair[1]
 		var step: float = m["pile_step"]
@@ -241,6 +269,9 @@ func _test_metrics() -> void:
 		var last_end: Vector2 = origin + Vector2(step * float(LayoutScript.SEAT_PILE_COUNT - 1), 0.0) + card_size
 		_check(r.grow(0.01).has_point(last_end),
 			"牌背堆最后一张右下角 %s 在卡内 %s" % [str(last_end), str(r)])
+		var count_bottom: float = m["count_rect"].end.y
+		_check(origin.y >= count_bottom + 2.0 - 0.01,
+			"牌背堆顶 %.1f 让过手牌数行底 %.1f" % [origin.y, count_bottom])
 
 
 # ---------------- 3. 节点 ----------------
@@ -312,24 +343,74 @@ func _test_live() -> void:
 			counts_ok = false
 	_check(names_ok, "每张卡的名字 = 该座位 player_name")
 	_check(counts_ok, "每张卡的手牌数跟 get_hand_count() 走")
-	# 卡位与 Layout 一致（§3.6-a 起用 seat_poses：中间那张会抬高，位置以 pose 为准）
-	var poses: Array = LayoutScript.seat_poses(scene.ui_seats.card_count())
+	# 卡位与 Layout 一致（§3.7：seat_rects 直接给最终矩形，卡不旋转）
+	var rects: Array = LayoutScript.seat_rects(scene.ui_seats.card_count())
 	var placed_ok := true
-	var rot_ok := true
-	var pivot_ok := true
+	var upright := true
 	for i in range(scene.ui_seats.card_count()):
 		var card = scene.ui_seats.cards[i]
-		if _rect(card) != Rect2(poses[i]["rect"]):
+		if _rect(card) != Rect2(rects[i]):
 			placed_ok = false
-		if not _approx(card.rotation_degrees, float(poses[i]["rot_deg"])):
-			rot_ok = false
-		if card.pivot_offset != card.size * 0.5:
-			pivot_ok = false
-	_check(placed_ok, "每张卡都落在 Layout.seat_poses(%d) 的 rect 上" % poses.size())
-	if not poses.is_empty():
-		_check(rot_ok, "每张卡的角度 = seat_poses() 的 rot_deg（%.1f°）"
-			% float(poses[0]["rot_deg"]))
-	_check(pivot_ok, "旋转支点在卡中心（pivot_offset = size/2，不然会绕左上角甩出去）")
+		if not _approx(card.rotation_degrees, 0.0) or card.pivot_offset != Vector2.ZERO:
+			upright = false
+	_check(placed_ok, "每张卡都落在 Layout.seat_rects(%d) 上" % rects.size())
+	_check(upright, "席位卡不旋转（rotation 0、pivot (0,0)：§3.7 弃倾斜）")
+	var inner: Array = _card_inner_ok()
+	_check(bool(inner[0]), "卡内文字 / 徽章的盒子都没探出卡沿（大卡）")
+	_check(bool(inner[1]), "牌背堆顶让过「手牌 N」行（大卡）")
+
+
+# 卡内 Label 的盒子是否都在卡里 / 牌背堆是否让过「手牌 N」行。
+# 为什么要在实况里量：`Control` 只长不缩 —— size 若在 add_child 之前设，
+# 会被「默认字号」的最小尺寸（约 16×23）撑住，小卡徽章就会漏出右沿 2px。
+func _card_inner_ok() -> Array:
+	var inside_ok := true
+	var pile_ok := true
+	for i in range(scene.ui_seats.card_count()):
+		var card = scene.ui_seats.cards[i]
+		for node_name in ["SeatName", "SeatCount", "SeatBadge0", "SeatBadge1", "SeatBadge2"]:
+			var lbl = card.get_node_or_null(node_name)
+			if lbl == null:
+				continue
+			var box := Rect2(lbl.position, lbl.size)
+			if not Rect2(Vector2.ZERO, card.size).grow(0.01).encloses(box):
+				inside_ok = false
+		var cnt = card.get_node_or_null("SeatCount")
+		var pile = card.get_node_or_null("SeatBack0")
+		if cnt != null and pile != null and pile.position.y < cnt.position.y + cnt.size.y + 2.0 - 0.01:
+			pile_ok = false
+	return [inside_ok, pile_ok]
+
+
+# 7 张（8 人局）是卡最小、最挤的一档：单独开一局量一遍，量完切回 4 人局
+func _test_small_cards_live() -> void:
+	var gm = scene.game_manager
+	if gm == null:
+		return
+	gm.init_game(8, 7, 42)
+	for _w in range(3):
+		await process_frame
+	scene.call("_update_seats")
+	_check(scene.ui_seats.card_count() == 7,
+		"8 人局画 7 张卡（实际 %d 张）" % scene.ui_seats.card_count())
+	var rects: Array = LayoutScript.seat_rects(7)
+	var placed_ok := true
+	var no_backs := true
+	for i in range(scene.ui_seats.card_count()):
+		var card = scene.ui_seats.cards[i]
+		if not _same_rect(_rect(card), Rect2(rects[i])):
+			placed_ok = false
+		if card.get_node_or_null("SeatBack0") != null:
+			no_backs = false
+	_check(placed_ok, "7 张卡都落在 seat_rects(7) 的弧上")
+	_check(no_backs, "小卡不建牌背堆节点（s = 0.5 < 0.6）")
+	var inner: Array = _card_inner_ok()
+	_check(bool(inner[0]), "卡内文字 / 徽章的盒子都没探出卡沿（小卡 104×52）")
+	# 切回 4 人局，后面的用例仍按 3 张卡走
+	gm.init_game(4, 3, 42)
+	for _w in range(3):
+		await process_frame
+	scene.call("_update_seats")
 
 
 # ---------------- 5. 当前行动者跟着换 ----------------
@@ -449,25 +530,39 @@ func _test_badges() -> void:
 func _test_retired_labels() -> void:
 	var info: Label = scene.info_label
 	_check(info != null and not info.visible, "InfoLabel 已隐藏（玩家链改由席位卡承担）")
-	var tbl: Label = scene.table_label
-	_check(tbl != null, "TableLabel 仍在（§3.2 起是 18 号大字「桌面: 族炸」）")
-	if tbl != null:
-		var want: Rect2 = LayoutScript.table_text_rect()
-		_check(_rect(tbl) == want,
-			"桌面大字在内容行 %s（实际 %s）" % [str(want), str(_rect(tbl))])
-		_check(LayoutScript.table_frame().encloses(_rect(tbl)), "桌面大字落在牌桌框内")
-		_check(tbl.text.begins_with("桌面"), "文案仍以「桌面」开头（%s）" % tbl.text)
-	# §3.2：原「桌面」四字小标题（TableTitleLabel，§1 起就隐藏）正式退休 ——
-	# 它的位置与职责由 18 号大字接管，副标题另占一行。
-	# 用 find_child 而不是读 game_ui.table_title_label：那个字段已经删了，读它会直接脚本报错。
+	# §3.7：18 号牌型大字整块删除 —— 节点不在树里，字段也删了（所以只能 find_child）
+	_check(scene.find_child("TableLabel", true, false) == null,
+		"18 号牌型大字 TableLabel 已删除（§3.7：牌型名并入副标题）")
+	_check(scene.get("table_label") == null,
+		"GameUI.table_label 字段已删除（get 到 null，不是残留的失效引用）")
+	# 原「桌面」四字小标题（TableTitleLabel，§1 起就隐藏）早就不在了
 	_check(scene.find_child("TableTitleLabel", true, false) == null,
-		"「桌面」四字小标题已退休（§3.2，整棵树里不再有这个节点）")
+		"「桌面」四字小标题已退休（整棵树里不再有这个节点）")
 	var sub: Label = scene.table_sub_label
-	_check(sub != null and sub.visible, "桌面副标题 TableSubLabel 已建且可见（§3.2）")
+	_check(sub != null and sub.visible, "桌面副标题 TableSubLabel 已建且可见（§3.7 唯一显示位）")
 	if sub != null:
 		var swant: Rect2 = LayoutScript.table_sub_rect()
 		_check(_rect(sub) == swant,
 			"桌面副标题在小卡行下方 %s（实际 %s）" % [str(swant), str(_rect(sub))])
+		_check(sub.get_theme_font_size("font_size") == 10,
+			"副标题 10 号字（实际 %d）" % sub.get_theme_font_size("font_size"))
+	# 牌型名确实进了副标题首位（摆一手真牌来验）
+	var gm = scene.game_manager
+	if gm != null and gm.get_current_player() != null \
+			and gm.get_current_player().get_hand_count() >= 1:
+		var cp = gm.get_current_player()
+		gm.table_cards = [cp.hand[0]]
+		gm.table_player_index = gm.get_current_player_index()
+		gm.table_pattern = CardPatternsScript.CardPattern.ELEMENT
+		scene.call("_update_table_label")
+		var pn: String = CardPatternsScript.get_pattern_name(CardPatternsScript.CardPattern.ELEMENT)
+		_check(sub.text.begins_with(pn),
+			"牌型名「%s」排在副标题最前（%s）" % [pn, sub.text])
+		gm.table_cards = []
+		gm.table_player_index = -1
+		gm.table_pattern = -1
+		scene.call("_update_table_label")
+		_check(sub.text == "", "空桌副标题清空（空桌中央不留字，实际「%s」）" % sub.text)
 	# 席位卡与教程文本带 / 日志抽屉最高形态都不相交（3 人局 = 2 个人机）
 	for r in LayoutScript.seat_rects(2):
 		_check(not r.intersects(LayoutScript.tutorial_band()),

@@ -14,8 +14,8 @@
 #      更不许进 state_hash / 快照（席位卡是纯表现层）。
 #   2) **按内容签名复用**：签名 = 名字|手牌数|徽章|是否行动者。AI 每手都会走
 #      _refresh_ui()，不去重的话每回合都要重建一堆节点（牌背 ×4 + 徽章 ×3）。
-#   3) **几何只有一处真源**：卡位 Layout.seat_poses()（= seat_rects() 的矩形
-#      + §3.6-a 的浅弧抬升与内倾角），卡内 Layout.seat_metrics()。
+#   3) **几何只有一处真源**：卡位 Layout.seat_rects()（§3.7 的弧上等分：卡心沿一道
+#      上凸弧等分、三档尺寸按人机数切换，卡底一律 182），卡内 Layout.seat_metrics()。
 #
 # 玩家自己不出卡（手牌带 + 「我的手牌:」小标题已经是「我」的显示位）；
 # 单机固定坐 0 号，联机取 net_session.my_seat（观战 = -1 → 全场都画）。
@@ -57,7 +57,7 @@ func build() -> Control:
 	c.position = Vector2.ZERO
 	c.size = Vector2(LayoutScript.CANVAS_W, LayoutScript.CANVAS_H)
 	_ui.game_page.add_child(c)
-	# 树序：牌桌框 / 方向环之后（§3.6-c 把环缩到中央 317..422 之后两者已不相交，
+	# 树序：牌桌框 / 方向环之后（§3.7 把环上移到 291..396、席位卡收在 84..182 之后两者已不相交，
 	# 这条顺序保留是为了换布局时「谁盖谁」不反过来），
 	# ContentLayer 之前（日志抽屉 / 桌面小卡 / 手牌都在 ContentLayer 里，
 	# 抽屉一展开要能盖住席位卡）。
@@ -86,9 +86,9 @@ func refresh() -> void:
 	# 张数变了才重建节点；张数没变只改文字 / 徽章 / 描边（AI 每手都会走这里）
 	if cards.size() != seats.size():
 		_clear()
-		var poses: Array = LayoutScript.seat_poses(seats.size())
+		var rects: Array = LayoutScript.seat_rects(seats.size())
 		for i in range(seats.size()):
-			cards.append(_build_card(poses[i]))
+			cards.append(_build_card(rects[i]))
 	_seats = seats
 	_sig = sig
 	for i in range(cards.size()):
@@ -161,20 +161,18 @@ func _badge_indices(gm, seat: int) -> Array:
 
 
 # -------- 建卡 --------
-
-func _build_card(pose: Dictionary) -> Panel:
-	var r: Rect2 = pose["rect"]
+# 注意顺序：`Control` 只长不缩 —— size 必须在 `add_child()` **之后**设。
+# 建节点时还是「默认字号」，最小尺寸按默认字体算（约 16×23）；先设 size 再挂树，
+# 就会被那个临时最小尺寸撑住不放（手牌数压到牌背堆、小卡徽章探出卡右边 2px）。
+func _build_card(r: Rect2) -> Panel:
 	var card := Panel.new()
 	card.name = "SeatCard"
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_theme_stylebox_override("panel", _ui._panel_style_template("seat_card"))
 	card.position = r.position
 	card.size = r.size
-	# §3.6-a 围坐：绕卡中心内倾（左 +、右 −），卡面朝桌心。pivot 必须先设成中心，
-	# 否则默认 pivot = (0,0) 会绕左上角甩出半张卡。子节点用「未旋转」的局部坐标摆，
-	# 跟着父节点一起转，不需要各自改偏移。
-	card.pivot_offset = r.size * 0.5
-	card.rotation_degrees = float(pose["rot_deg"])
+	# §3.7 起卡不再旋转（弧靠「高度差」表达，见 Layout.seat_rects()）：
+	# 不做 pivot_offset / rotation_degrees，子节点直接用「未变换」的局部坐标摆。
 	node.add_child(card)
 	var m: Dictionary = LayoutScript.seat_metrics(r)
 
@@ -185,21 +183,20 @@ func _build_card(pose: Dictionary) -> Panel:
 	avatar.name = "SeatAvatar"
 	avatar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	avatar.add_theme_stylebox_override("panel", _avatar_style(ar, false))
+	card.add_child(avatar)
 	avatar.position = av - Vector2(ar, ar) - card.position
 	avatar.size = Vector2(ar, ar) * 2.0
-	card.add_child(avatar)
 	var av_lbl := Label.new()
 	av_lbl.name = "SeatAvatarLabel"
 	av_lbl.text = "AI"
-	av_lbl.add_theme_font_size_override("font_size",
-		maxi(9, int(round(11.0 * float(m["scale"])))))
+	av_lbl.add_theme_font_size_override("font_size", int(m["avatar_font"]))
 	av_lbl.add_theme_color_override("font_color", Color(0.29, 0.38, 0.48, 1.0))
 	av_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	av_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	av_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	avatar.add_child(av_lbl)
 	av_lbl.position = Vector2.ZERO
 	av_lbl.size = avatar.size
-	avatar.add_child(av_lbl)
 
 	# 名字 / 手牌数
 	var name_lbl := Label.new()
@@ -209,10 +206,10 @@ func _build_card(pose: Dictionary) -> Panel:
 	name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	name_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(name_lbl)
 	var name_rect: Rect2 = m["name_rect"]
 	name_lbl.position = name_rect.position - card.position
 	name_lbl.size = name_rect.size
-	card.add_child(name_lbl)
 
 	var cnt := Label.new()
 	cnt.name = "SeatCount"
@@ -220,22 +217,23 @@ func _build_card(pose: Dictionary) -> Panel:
 	cnt.add_theme_color_override("font_color", Color(0.42, 0.45, 0.50, 1.0))   # #6B7280
 	cnt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	cnt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(cnt)
 	var cnt_rect: Rect2 = m["count_rect"]
 	cnt.position = cnt_rect.position - card.position
 	cnt.size = cnt_rect.size
-	card.add_child(cnt)
 
-	# 一小摞牌背（4 张，按 step 错开）
-	var pile_card: Vector2 = m["pile_card"]
-	var pile_origin: Vector2 = m["pile_origin"] - card.position
-	for k in range(LayoutScript.SEAT_PILE_COUNT):
-		var back := Panel.new()
-		back.name = "SeatBack%d" % k
-		back.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		back.add_theme_stylebox_override("panel", _ui._panel_style_template("seat_card_back"))
-		back.position = pile_origin + Vector2(float(m["pile_step"]) * float(k), 0.0)
-		back.size = pile_card
-		card.add_child(back)
+	# 一小摞牌背（4 张，按 step 错开）—— 5~7 人的小卡上不画（见 Layout.SEAT_PILE_VISIBLE_MIN_SCALE）
+	if bool(m["pile_visible"]):
+		var pile_card: Vector2 = m["pile_card"]
+		var pile_origin: Vector2 = m["pile_origin"] - card.position
+		for k in range(LayoutScript.SEAT_PILE_COUNT):
+			var back := Panel.new()
+			back.name = "SeatBack%d" % k
+			back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			back.add_theme_stylebox_override("panel", _ui._panel_style_template("seat_card_back"))
+			back.position = pile_origin + Vector2(float(m["pile_step"]) * float(k), 0.0)
+			back.size = pile_card
+			card.add_child(back)
 
 	# 徽章列（最多三个，默认隐藏，刷新时按状态亮）—— §3.6：单个 Label，没有圆底
 	var bs: float = m["badge_size"]
@@ -250,9 +248,9 @@ func _build_card(pose: Dictionary) -> Panel:
 		badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		badge.position = Vector2(float(m["badge_x"]), float(m["badge_y0"])
 			+ float(m["badge_step"]) * float(k)) - card.position
-		badge.size = Vector2(bs, bs)
 		badge.visible = false
 		card.add_child(badge)
+		badge.size = Vector2(bs, bs)
 
 	# 「轮到它」小实心圆（右下角）
 	var dot_r: float = m["dot_r"]
@@ -261,10 +259,10 @@ func _build_card(pose: Dictionary) -> Panel:
 	dot_node.name = "SeatActiveDot"
 	dot_node.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dot_node.add_theme_stylebox_override("panel", _round_style("seat_active_dot", dot_r))
-	dot_node.position = dot - Vector2(dot_r, dot_r)
-	dot_node.size = Vector2(dot_r, dot_r) * 2.0
 	dot_node.visible = false
 	card.add_child(dot_node)
+	dot_node.position = dot - Vector2(dot_r, dot_r)
+	dot_node.size = Vector2(dot_r, dot_r) * 2.0
 	return card
 
 

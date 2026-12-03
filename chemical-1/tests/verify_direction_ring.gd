@@ -225,11 +225,11 @@ func _test_direction_flip() -> void:
 # ---------------- 6. 流动（§3.6-b） ----------------
 func _test_flow() -> void:
 	var ring = scene.ui_ring
-	# 相位推进：顺时针 55°/s → tick(0.5) = 27.5°
+	# 相位推进：顺时针 26°/s → tick(0.5) = 13°
 	ring.set_phase_deg(0.0)
 	ring.tick(0.5)
-	_check(_approx(ring.phase_deg(), 27.5, 0.5),
-		"顺时针：tick(0.5) 相位前进 27.5°（实际 %.1f）" % ring.phase_deg())
+	_check(_approx(ring.phase_deg(), 13.0, 0.5),
+		"顺时针：tick(0.5) 相位前进 13°（26°/s，实际 %.1f）" % ring.phase_deg())
 	# 回绕：一直加也只落在 [0,360)
 	ring.tick(100.0)
 	var p: float = ring.phase_deg()
@@ -241,10 +241,22 @@ func _test_flow() -> void:
 	ring.set_phase_deg(180.0)
 	ring.tick(0.5)
 	var back: float = fposmod(180.0 - ring.phase_deg(), 360.0)
-	_check(_approx(back, 27.5, 0.5), "逆时针：tick(0.5) 相位后退 27.5°（实际 %.1f）" % back)
+	_check(_approx(back, 13.0, 0.5), "逆时针：tick(0.5) 相位后退 13°（实际 %.1f）" % back)
 	scene.game_manager.direction_clockwise = true
 	scene.call("_update_direction_ring")
-	# 环隐藏（教程期 / 非游戏页）：不推进、不重画
+	# 呼吸与转速解耦（§3.7）：亮度只跟 _elapsed 走，摆相位不动它
+	ring.set_elapsed_sec(0.0)
+	ring.set_phase_deg(0.0)
+	var pulse0: float = ring.arrow_pulse()
+	ring.set_phase_deg(180.0)
+	_check(_approx(ring.arrow_pulse(), pulse0, 0.001),
+		"箭头呼吸与相位无关（相位 0 → 180 亮度不变 %.3f）" % pulse0)
+	ring.set_elapsed_sec(0.85)     # 3.4s 的四分之一周期
+	_check(ring.arrow_pulse() > pulse0 + 0.1,
+		"呼吸按自己的 3.4s 周期走（1/4 周期后 %.3f > %.3f）"
+			% [ring.arrow_pulse(), pulse0])
+	_check(_approx(pulse0, 1.0 - ring.RING_ARROW_PULSE, 0.001),
+		"呼吸谷值 = 1 − RING_ARROW_PULSE（%.2f）" % pulse0)
 	ring.node.visible = false
 	var before: float = ring.phase_deg()
 	ring.tick(1.0)
