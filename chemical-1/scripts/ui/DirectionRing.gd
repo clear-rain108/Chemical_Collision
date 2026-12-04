@@ -1,6 +1,11 @@
 # ============================================================
 # scripts/ui/DirectionRing.gd
-# 出牌方向环（§7）：框住「上一手」的椭圆虚线 + 两个箭头，逆时针时整环变橙。
+# 出牌方向环（§7）：桌沿椭圆虚线 + 两个箭头，逆时针时整环变橙。
+#
+# §3.8：环的语义是**桌面**（316..818 × 186..402，圆心 (567,294)）——
+# 四条边各钉一个邻居（左让日志抽屉、右让 toast / 模式窄条、上贴席位卡带底、下让提示条），
+# 中央的一手牌落在桌面下半；1~3 人局的对手坐在环外的左 / 上 / 右（Seats 的三面围坐）。
+# 环本身仍是纯装饰：几何全部来自 Layout.ring_* / Layout.ring_point()。
 #
 # 为什么单独立一个模块：环是纯绘制（一个 Control + draw 信号），不参与交互、
 # 不吃点击、不持有任何游戏状态 —— 方向的唯一真源仍是
@@ -62,9 +67,11 @@ func build() -> Control:
 	c.size = r.size
 	c.draw.connect(_on_draw)
 	_ui.game_page.add_child(c)
-	# 树序：背景 → 牌桌框 → 方向环 → 静态文字 / ContentLayer
+	# 树序：背景 → 牌桌框 → 方向环 → 席位卡 → 静态文字 / ContentLayer
 	# 环必须在框之上（否则下半圈被框底色吃掉），又必须在 ContentLayer 之下
-	# （小卡与日志抽屉要能盖住压过来的那一小段弧）。
+	# （日志抽屉 / 桌面小卡 / 手牌要能盖住压过来的一段桌沿）。
+	# §3.8 起环 = 桌沿，席位卡坐在环外，两者不再相交；这条顺序仍要保留 ——
+	# 换布局时「谁盖谁」不能反过来。
 	var idx: int = _ui.game_page.get_child_count() - 1
 	if _ui.table_frame != null and is_instance_valid(_ui.table_frame):
 		idx = _ui.table_frame.get_index() + 1

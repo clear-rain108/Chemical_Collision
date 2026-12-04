@@ -1388,6 +1388,11 @@ func _refresh_ui() -> void:
 	_update_table_label()
 	_update_table_decor()
 	_update_status_bar()
+	# 教程文本必须先算（§3.8）：席位卡的排法（三面围坐 ↔ 顶部弧）和方向环的让位都读
+	# 「教程文本在不在场」这一条。把 `_update_tutorial_label()` 放在末尾的话，同一遍刷新里
+	# 环和卡读到的是**上一遍**的可见性 —— 教程第一次出字那一下，右席会压在字上、环也不让位，
+	# 要等下一次 _refresh_ui 才纠正。它只读 game_manager，对后面几步没有任何依赖。
+	_update_tutorial_label()
 	_update_direction_ring()
 	_update_seats()
 	_update_log_label()
@@ -1396,7 +1401,6 @@ func _refresh_ui() -> void:
 	_update_hand_label()
 	_update_card_info_label()
 	_update_deck_count()
-	_update_tutorial_label()
 	_level0_update_rule_tips()
 
 

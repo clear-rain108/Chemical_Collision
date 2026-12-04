@@ -15,7 +15,8 @@
 #   2) **按内容签名复用**：签名 = 名字|手牌数|徽章|是否行动者。AI 每手都会走
 #      _refresh_ui()，不去重的话每回合都要重建一堆节点（牌背 ×4 + 徽章 ×3）。
 #   3) **几何只有一处真源**：卡位 Layout.seat_rects()（§3.7 的弧上等分：卡心沿一道
-#      上凸弧等分、三档尺寸按人机数切换，卡底一律 182），卡内 Layout.seat_metrics()。
+#      上凸弧等分、三档尺寸按人机数切换；§3.8 起 1~3 个人机改成三面围坐：左 / 上 / 右），
+#      卡内 Layout.seat_metrics()。
 #
 # 玩家自己不出卡（手牌带 + 「我的手牌:」小标题已经是「我」的显示位）；
 # 单机固定坐 0 号，联机取 net_session.my_seat（观战 = -1 → 全场都画）。
@@ -39,6 +40,7 @@ var node: Control = null                 # 席位层（GamePage 的直接子节�
 var cards: Array = []                    # 每张卡的根 Panel
 var _seats: Array = []                   # 本次渲染的座位号（cards[i] ↔ _seats[i]）
 var _sig: String = ""                    # 上次渲染的内容签名
+var _around: bool = false                # 本次渲染是不是三面围坐（§3.8）
 
 
 func _init(ui) -> void:
@@ -57,8 +59,8 @@ func build() -> Control:
 	c.position = Vector2.ZERO
 	c.size = Vector2(LayoutScript.CANVAS_W, LayoutScript.CANVAS_H)
 	_ui.game_page.add_child(c)
-	# 树序：牌桌框 / 方向环之后（§3.7 把环上移到 291..396、席位卡收在 84..182 之后两者已不相交，
-	# 这条顺序保留是为了换布局时「谁盖谁」不反过来），
+	# 树序：牌桌框 / 方向环之后（§3.8 起环 = 桌沿 316..818 × 186..402，席位卡围坐在环外，
+	# 两者几何上已不相交；这条顺序保留是为了换布局时「谁盖谁」不反过来），
 	# ContentLayer 之前（日志抽屉 / 桌面小卡 / 手牌都在 ContentLayer 里，
 	# 抽屉一展开要能盖住席位卡）。
 	var idx: int = _ui.game_page.get_child_count() - 1
@@ -80,13 +82,18 @@ func refresh() -> void:
 			_clear()
 		return
 	var seats: Array = _seat_indices(gm)
-	var sig: String = _signature(gm, seats)
-	if sig == _sig and cards.size() == seats.size():
+	# §3.8：1~3 个人机时三面围坐；教程文本占着右栏上部（620..1125 × 186..284）时右席没有落点，
+	# 退回顶部弧 —— 口径与 DirectionRing 的「环让位」完全一致（同一块区域只留一个信息源）。
+	# 排法本身进签名：教程文本出现 / 消失时要把卡搬到另一套位置上，否则内容没变就永远换不过去。
+	var around: bool = _around_ok(seats.size())
+	var sig: String = _signature(gm, seats) + ("|around" if around else "|arc")
+	if sig == _sig and cards.size() == seats.size() and around == _around:
 		return
-	# 张数变了才重建节点；张数没变只改文字 / 徽章 / 描边（AI 每手都会走这里）
-	if cards.size() != seats.size():
+	# 张数变了 / 换了排法才重建节点；张数没变只改文字 / 徽章 / 描边（AI 每手都会走这里）
+	if cards.size() != seats.size() or around != _around:
 		_clear()
-		var rects: Array = LayoutScript.seat_rects(seats.size())
+		_around = around
+		var rects: Array = LayoutScript.seat_rects(seats.size(), around)
 		for i in range(seats.size()):
 			cards.append(_build_card(rects[i]))
 	_seats = seats
@@ -95,10 +102,26 @@ func refresh() -> void:
 		_paint_card(cards[i], _seats[i], gm)
 
 
-# 测试用：现在画了几张卡 / 第 i 张对应的座位号
+# 三面围坐能不能用（§3.8）：1~3 个人机，且教程文本不在场。
+# 教程文本（Level0Overlay 的右栏上部 620..1125 × 186..284）与围坐的右席正面相撞，
+# 而右席又无处可挪（右有画布边、下有牌库堆），所以教程期整体退回顶部弧位。
+# 判据与 DirectionRing.refresh() 的 tutorial_busy 一致：visible 且有字。
+func _around_ok(n: int) -> bool:
+	if n <= 0 or n > 3:
+		return false
+	var tut = _ui.tutorial_label
+	if tut == null or not is_instance_valid(tut):
+		return true
+	return not (tut.visible and String(tut.text) != "")
+
+
+# 测试用：现在画了几张卡 / 第 i 张对应的座位号 / 本次用的是三面围坐还是顶部弧
 func card_count() -> int:
 	return cards.size()
 
+
+func layout_around() -> bool:
+	return _around
 
 func seat_of(i: int) -> int:
 	return int(_seats[i]) if i >= 0 and i < _seats.size() else -1
@@ -319,5 +342,6 @@ func _clear() -> void:
 	cards.clear()
 	_seats.clear()
 	_sig = ""
+	_around = false
 
 

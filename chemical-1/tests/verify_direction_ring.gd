@@ -2,8 +2,8 @@
 # tests/verify_direction_ring.gd
 # 出牌方向环（§7）回归锁
 #
-#   1) 几何自洽：环 = (出牌行 ∪ 副标题行) 四边内缩 4px（§3.6-c 起是「上一手取景环」，
-#      不再是绕整张桌子的环），两个极点（箭头所在处）仍在席位带底与提示条顶之间
+#   1) 几何自洽：环 = 桌沿 316..818 × 186..402（四条边各钉一个邻居、尺寸恒定，§3.8）、
+#      圆心 / 半径与四条边自洽、两个极点（箭头所在处）夹在席位带底与提示条顶之间
 #   2) 参数化：ring_point / ring_tangent 的角度语义（0° 正右、90° 正下；deg 增大 = 顺时针）
 #   3) 箭头：顺时针时右极点朝下、左极点朝上；逆时针整支反转
 #   4) 节点：DirectionRing 是 GamePage 的子节点、不吃点击、树序在牌桌框之上 / ContentLayer 之下
@@ -61,44 +61,55 @@ func _run():
 # ---------------- 1. 几何自洽 ----------------
 func _test_geometry() -> void:
 	var ring: Rect2 = LayoutScript.ring_rect()
-	# §3.6-c：环从「整桌环」改成「上一手取景环」——
-	# 四条边 = (出牌行 ∪ 副标题行) 内缩 RING_SLOT_INSET，与中央大字 / 牌行同一轴线
-	var slot: Rect2 = LayoutScript.table_slot_area()
+	# §3.8：环 = 桌沿（316..818 × 186..402），四条边各自钉住一个邻居、尺寸恒定，
+	# 不再随中央内容尺寸浮动（§3.6-c 的「取景环」已退休）
+	_check(_approx(ring.position.x, 316.0) and _approx(ring.position.y, 186.0)
+			and _approx(ring.end.x, 818.0) and _approx(ring.end.y, 402.0),
+		"桌沿 = 316..818 × 186..402（实际 %s）" % str(ring))
+	_check(_approx(ring.size.x, 502.0) and _approx(ring.size.y, 216.0),
+		"桌沿 502×216（实际 %.0f×%.0f）" % [ring.size.x, ring.size.y])
+	# 四条边各自让开一个硬邻居（改任何一条都必须同时看邻居，见 Layout 常量注释）
+	_check(ring.position.x > LayoutScript.LOG_LEFT + LayoutScript.LOG_W,
+		"桌沿左 %.0f 在日志抽屉右 %.0f 之外"
+			% [ring.position.x, LayoutScript.LOG_LEFT + LayoutScript.LOG_W])
+	_check(ring.end.x < LayoutScript.MODE_STRIP_LEFT,
+		"桌沿右 %.0f 在警告 toast / 模式窄条左 %.0f 之内"
+			% [ring.end.x, LayoutScript.MODE_STRIP_LEFT])
+	_check(_approx(ring.position.y, LayoutScript.SEAT_BAND_BOTTOM),
+		"桌沿顶 %.0f = 席位卡带底 %.0f（对手的卡坐在桌沿上）"
+			% [ring.position.y, LayoutScript.SEAT_BAND_BOTTOM])
 	var sub: Rect2 = LayoutScript.table_sub_rect()
-	var frame: Rect2 = slot.merge(sub)
-	_check(ring.is_equal_approx(frame.grow(-LayoutScript.RING_SLOT_INSET)),
-		"方向环 %s = 出牌行 + 副标题 %s 内缩 %.0f"
-			% [str(ring), str(frame), LayoutScript.RING_SLOT_INSET])
-	_check(_approx(ring.position.x, slot.position.x + LayoutScript.RING_SLOT_INSET),
-		"方向环左 %.0f = 出牌行左 %.0f + %.0f"
-			% [ring.position.x, slot.position.x, LayoutScript.RING_SLOT_INSET])
-	_check(_approx(ring.end.x, slot.end.x - LayoutScript.RING_SLOT_INSET),
-		"方向环右 %.0f = 出牌行右 %.0f - %.0f"
-			% [ring.end.x, slot.end.x, LayoutScript.RING_SLOT_INSET])
-	_check(_approx(ring.position.y, slot.position.y + LayoutScript.RING_SLOT_INSET),
-		"方向环顶 %.0f = 出牌行顶 %.0f + %.0f"
-			% [ring.position.y, slot.position.y, LayoutScript.RING_SLOT_INSET])
-	_check(_approx(ring.end.y, sub.end.y - LayoutScript.RING_SLOT_INSET),
-		"方向环底 %.0f = 副标题底 %.0f - %.0f（环把上一手整块框住）"
-			% [ring.end.y, sub.end.y, LayoutScript.RING_SLOT_INSET])
+	var hint: Rect2 = LayoutScript.hint_strip()
+	_check(ring.end.y > sub.end.y and ring.end.y < hint.position.y,
+		"桌沿底 %.0f 在副标题底 %.0f 之下、提示条顶 %.0f 之上"
+			% [ring.end.y, sub.end.y, hint.position.y])
+	# 中央内容（出牌行 ∪ 副标题）整块落在桌面上：一手牌是「摆在桌上的牌」
+	var slot: Rect2 = LayoutScript.table_slot_area()
+	var content: Rect2 = slot.merge(sub)
+	_check(ring.encloses(content), "中央内容 %s 整块落在桌面 %s 里"
+		% [str(content), str(ring)])
+	_check(ring.size.x > slot.size.x
+			and ring.size.y > LayoutScript.table_content_rect().size.y,
+		"桌面 %.0f×%.0f 比一手牌（宽 %.0f × 内容高 %.0f）大"
+			% [ring.size.x, ring.size.y, slot.size.x,
+				LayoutScript.table_content_rect().size.y])
 	_check(_approx(ring.get_center().x, slot.get_center().x),
-		"环心 x %.1f = 出牌行中心 %.1f（牌落在环正中，不再偏左 31）"
+		"桌沿中线 x %.1f = 出牌行中心 %.1f（一手牌正对玩家）"
 			% [ring.get_center().x, slot.get_center().x])
-	_check(_approx(ring.get_center().x, ring.position.x + LayoutScript.RING_RX)
-			and _approx(ring.get_center().y, ring.position.y + LayoutScript.RING_RY),
-		"圆心 = 环左上 + (rx %.1f, ry %.1f)（改半径必须同步圆心）"
+	_check(_approx(ring.get_center().x, LayoutScript.RING_CENTER.x)
+			and _approx(ring.get_center().y, LayoutScript.RING_CENTER.y),
+		"圆心 %.1f,%.1f = RING_CENTER（改四条边必须同步圆心）"
+			% [ring.get_center().x, ring.get_center().y])
+	_check(_approx(ring.size.x * 0.5, LayoutScript.RING_RX)
+			and _approx(ring.size.y * 0.5, LayoutScript.RING_RY),
+		"半径 rx %.1f / ry %.1f = 桌沿半宽 / 半高（改边必须同步半径）"
 			% [LayoutScript.RING_RX, LayoutScript.RING_RY])
-	_check(ring.size.x < slot.size.x and ring.size.y > slot.size.y,
-		"环比出牌行窄 %.0f < %.0f、比牌行高 %.0f > %.0f（框住牌不压邻居）"
-			% [ring.size.x, slot.size.x, ring.size.y, slot.size.y])
 	# 箭头所在的左右两个极点：夹在席位卡带底 186 与提示条顶 426 之间
 	for deg in [0.0, 180.0]:
 		var p: Vector2 = LayoutScript.ring_point(deg)
-		_check(p.y > LayoutScript.SEAT_BAND_BOTTOM
-				and p.y < LayoutScript.HINT_BOTTOM - LayoutScript.HINT_H,
+		_check(p.y >= LayoutScript.SEAT_BAND_BOTTOM and p.y <= hint.position.y,
 			"极点(%.0f°) y %.0f 夹在席位带底 %.0f 与提示条顶 %.0f 之间"
-				% [deg, p.y, LayoutScript.SEAT_BAND_BOTTOM,
-					LayoutScript.HINT_BOTTOM - LayoutScript.HINT_H])
+				% [deg, p.y, LayoutScript.SEAT_BAND_BOTTOM, hint.position.y])
 	var bad: Array = LayoutScript.band_violations()
 	_check(bad.is_empty(), "Layout.band_violations() 为空（%s）"
 		% (" / ".join(bad) if not bad.is_empty() else "无冲突"))

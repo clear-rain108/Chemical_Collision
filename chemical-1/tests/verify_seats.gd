@@ -1,15 +1,18 @@
 # ============================================================
 # tests/verify_seats.gd
-# 席位卡（§2 / §3.7）回归锁
+# 席位卡（§2 / §3.7 / §3.8）回归锁
 #
 #   1) 几何：seat_rects() 三档（1~3 张 180×86 / 4 张 160×76 / 5~7 张 104×52），
 #      卡心沿一道上凸弧等分，卡底一律 182，张张落在 44..816 × 62..186 里、互不重叠
 #   1b) 弧（§3.7）：两端最低、中间最高、左右对称、卡心等距；弧幅 24 / 34 / 46 按档给
+#   1c) 三面围坐（§3.8）：1 / 2 / 3 个人机 → 顶 / 左右 / 左顶右，内沿距桌沿极点 56px，
+#      左右严格镜像、不压牌库堆与操作面板列；seat_rects(n, true) 与 seat_rects(n) 并存
 #   2) 卡内几何：seat_metrics() 的头像 / 名字 / 手牌数 / 牌背堆 / 圆点都在卡内，
 #      按高度等比缩放（0.83 / 0.73 / 0.50）且字号有下限；5~7 人的小卡不画牌背堆
 #   3) 节点：SeatLayer 挂在 GamePage 上、不吃点击、树序在牌桌框 / 方向环之后、
 #      ContentLayer 之前；重复 build() 不重复建节点；卡不旋转（§3.7 弃倾斜）
-#   4) 实况：卡数 = 玩家数 - 1、不含自己、名字与手牌数跟数据走
+#   4) 实况：卡数 = 玩家数 - 1、不含自己、名字与手牌数跟数据走；
+#      3 个人机三面围坐（§3.8），教程文本在场时退回顶部弧、教程结束后自动搬回
 #   5) 当前行动者：卡描边换绿 + 头像绿圈 + 右下小圆点；换人后跟着换
 #   6) 复用：内容签名没变时一个节点都不重建（AI 每手都走 _refresh_ui）
 #   7) 徽章：冷却「冷」/ 已过「过」/ 接炸中「炸」（只标族炸主人）
@@ -61,9 +64,11 @@ func _run():
 
 	_test_geometry()
 	_test_arc()
+	_test_around()
 	_test_metrics()
 	_test_node()
 	await _test_live()
+	await _test_tutorial_fallback()
 	await _test_small_cards_live()
 	_test_active_follow()
 	_test_reuse()
@@ -208,6 +213,77 @@ func _test_arc() -> void:
 		"所有档位的卡底 %.0f 都停在 %.0f 之上" % [y_max, LayoutScript.SEAT_BAND_BOTTOM])
 
 
+# ---------------- 1c. 三面围坐（§3.8） ----------------
+# 1~3 个人机不再挤在顶带，而是围着桌沿坐：左 / 上 / 右各一张大卡。
+func _test_around() -> void:
+	var top: Rect2 = LayoutScript.side_seat_top_rect()
+	var left: Rect2 = LayoutScript.side_seat_left_rect()
+	var right: Rect2 = LayoutScript.side_seat_right_rect()
+	# 三席都是大卡：卡内元素不用重排，seat_metrics() 一套通用
+	_check(top.size == Vector2(180, 86) and left.size == Vector2(180, 86)
+			and right.size == Vector2(180, 86),
+		"围坐三席都是 180×86（%s / %s / %s）" % [str(top.size), str(left.size), str(right.size)])
+	# 顶席：卡心 = 桌面中线，卡底 = 席位带底 − 4（坐在桌沿上）
+	_check(_approx(top.get_center().x, LayoutScript.RING_CENTER.x)
+			and _approx(top.end.y,
+				LayoutScript.SEAT_BAND_BOTTOM - LayoutScript.SEAT_ARC_BOTTOM_PAD),
+		"顶席卡心 x %.0f = 桌面中线 %.0f、卡底 %.0f = 带底 − 4"
+			% [top.get_center().x, LayoutScript.RING_CENTER.x, top.end.y])
+	# 左右席：内沿距桌沿极点 SIDE_SEAT_GAP（56），纵向 SIDE_SEAT_TOP..BOTTOM
+	_check(_approx(LayoutScript.RING_LEFT - left.end.x, LayoutScript.SIDE_SEAT_GAP)
+			and _approx(right.position.x - LayoutScript.RING_RIGHT, LayoutScript.SIDE_SEAT_GAP),
+		"左右席内沿各距桌沿极点 %.0f（左 %.0f / 右 %.0f）"
+			% [LayoutScript.SIDE_SEAT_GAP, LayoutScript.RING_LEFT - left.end.x,
+				right.position.x - LayoutScript.RING_RIGHT])
+	_check(_approx(left.position.y, LayoutScript.SIDE_SEAT_TOP)
+			and _approx(left.end.y, LayoutScript.SIDE_SEAT_BOTTOM)
+			and _approx(right.position.y, LayoutScript.SIDE_SEAT_TOP),
+		"左右席纵向 %.0f..%.0f（实际 %.0f..%.0f）"
+			% [LayoutScript.SIDE_SEAT_TOP, LayoutScript.SIDE_SEAT_BOTTOM,
+				left.position.y, left.end.y])
+	# 左右镜像：两张卡心之和 = 桌面中线 × 2（三张一起看才是「坐一圈」）
+	_check(_approx(left.get_center().x + right.get_center().x,
+			LayoutScript.RING_CENTER.x * 2.0),
+		"左右席关于桌面中线镜像（心 %.1f / %.1f，中线 %.1f）"
+			% [left.get_center().x, right.get_center().x, LayoutScript.RING_CENTER.x])
+	# 侧席让开两个硬邻居：牌库堆（右）与操作面板列（下）
+	_check(right.position.x >= LayoutScript.deck_pile_rect().end.x,
+		"右席左 %.0f 让开牌库堆右 %.0f"
+			% [right.position.x, LayoutScript.deck_pile_rect().end.x])
+	_check(left.end.y <= LayoutScript.ACTION_TOP_REAL,
+		"侧席底 %.0f 在操作面板列实际最高顶 %.0f 之上"
+			% [left.end.y, LayoutScript.ACTION_TOP_REAL])
+	# 1 / 2 / 3 个人机 → 顶 / 左右 / 左顶右（顺序 = 出牌顺序，从左到右）
+	var one: Array = LayoutScript.seat_around_rects(1)
+	var two: Array = LayoutScript.seat_around_rects(2)
+	var three: Array = LayoutScript.seat_around_rects(3)
+	_check(one.size() == 1 and _same_rect(one[0], top), "1 个人机 → 只有顶席")
+	_check(two.size() == 2 and _same_rect(two[0], left) and _same_rect(two[1], right),
+		"2 个人机 → 左 + 右（两个对手分坐两侧）")
+	_check(three.size() == 3 and _same_rect(three[0], left)
+			and _same_rect(three[1], top) and _same_rect(three[2], right),
+		"3 个人机 → 左 + 顶 + 右（顺序 = 出牌顺序）")
+	_check(LayoutScript.seat_around_rects(0).is_empty()
+			and LayoutScript.seat_around_rects(4).size() == 3,
+		"围坐位只认 1~3（0 → 空、4 → 夹到 3 张）")
+	# 唯一入口：seat_rects(n, around)，默认参数仍是弧位（旧调用零改动）
+	var via_flag: Array = LayoutScript.seat_rects(3, true)
+	_check(via_flag.size() == 3 and _same_rect(via_flag[0], left)
+			and _same_rect(via_flag[1], top) and _same_rect(via_flag[2], right),
+		"seat_rects(3, true) = 围坐位（三面围坐唯一入口）")
+	var default_arc: Array = LayoutScript.seat_rects(3)
+	var explicit_arc: Array = LayoutScript.seat_rects(3, false)
+	var same := default_arc.size() == explicit_arc.size()
+	if same:
+		for i in range(default_arc.size()):
+			if not _same_rect(default_arc[i], explicit_arc[i]):
+				same = false
+	_check(same, "seat_rects(n) ≡ seat_rects(n, false)（默认 = 弧上等分）")
+	_check(LayoutScript.seat_rects(4, true).size() == 4
+			and _same_rect(LayoutScript.seat_rects(4, true)[0], LayoutScript.seat_rects(4)[0]),
+		"4 个人机没有围坐位（around 被忽略，仍走弧上等分）")
+
+
 # ---------------- 2. 卡内几何 ----------------
 func _test_metrics() -> void:
 	# 1~3 人：180×86 → 0.83
@@ -343,8 +419,10 @@ func _test_live() -> void:
 			counts_ok = false
 	_check(names_ok, "每张卡的名字 = 该座位 player_name")
 	_check(counts_ok, "每张卡的手牌数跟 get_hand_count() 走")
-	# 卡位与 Layout 一致（§3.7：seat_rects 直接给最终矩形，卡不旋转）
-	var rects: Array = LayoutScript.seat_rects(scene.ui_seats.card_count())
+	# 卡位与 Layout 一致（§3.8：3 个人机 + 无教程文本 → 三面围坐）
+	var around: bool = scene.ui_seats.layout_around()
+	_check(around, "3 个人机、没有教程文本 → 三面围坐（layout_around）")
+	var rects: Array = LayoutScript.seat_rects(scene.ui_seats.card_count(), around)
 	var placed_ok := true
 	var upright := true
 	for i in range(scene.ui_seats.card_count()):
@@ -353,11 +431,65 @@ func _test_live() -> void:
 			placed_ok = false
 		if not _approx(card.rotation_degrees, 0.0) or card.pivot_offset != Vector2.ZERO:
 			upright = false
-	_check(placed_ok, "每张卡都落在 Layout.seat_rects(%d) 上" % rects.size())
+	_check(placed_ok, "每张卡都落在 Layout.seat_rects(%d, %s) 上"
+		% [rects.size(), "true" if around else "false"])
 	_check(upright, "席位卡不旋转（rotation 0、pivot (0,0)：§3.7 弃倾斜）")
 	var inner: Array = _card_inner_ok()
 	_check(bool(inner[0]), "卡内文字 / 徽章的盒子都没探出卡沿（大卡）")
 	_check(bool(inner[1]), "牌背堆顶让过「手牌 N」行（大卡）")
+
+
+# 教程文本占着右栏上部（620..1125 × 186..284）时，右席没有落点 → 3 张卡整体退回顶部弧；
+# 教程一结束要能自己搬回围坐位（排法进签名，否则内容没变就永远换不过去）。
+func _test_tutorial_fallback() -> void:
+	var tut: Label = scene.tutorial_label
+	if tut == null:
+		_check(false, "教程文本节点缺失，无法验证围坐回退")
+		return
+	scene.call("_update_seats")
+	var n: int = scene.ui_seats.card_count()
+	if n != 3:
+		_check(false, "回退用例需要 3 个人机（实际 %d 张卡）" % n)
+		return
+	tut.text = "教程第 1 步：先看清桌面（临时文本）"
+	tut.visible = true
+	scene.call("_update_seats")
+	_check(not scene.ui_seats.layout_around(),
+		"教程文本在场 → 退回顶部弧（layout_around = false）")
+	var arc: Array = LayoutScript.seat_rects(n)
+	var on_arc := true
+	for i in range(n):
+		if not _same_rect(_rect(scene.ui_seats.cards[i]), arc[i]):
+			on_arc = false
+	_check(on_arc, "回退后 %d 张卡落在 seat_rects(%d) 的弧上（右席让开教程文本）" % [n, n])
+	tut.text = ""
+	tut.visible = false
+	scene.call("_update_seats")
+	_check(scene.ui_seats.layout_around(), "教程结束 → 自动搬回三面围坐")
+	var around: Array = LayoutScript.seat_around_rects(n)
+	var back_ok := true
+	for i in range(scene.ui_seats.cards.size()):
+		if not _same_rect(_rect(scene.ui_seats.cards[i]), around[i]):
+			back_ok = false
+	_check(back_ok, "搬回后 %d 张卡落在围坐位上（左 / 顶 / 右）" % n)
+	# 单遍时序（§3.8）：教程文本由 `_update_tutorial_label()` 算出来，而排法与环的让位都读它。
+	# 若 `_refresh_ui()` 把文本排在最后，同一遍里读到的还是**上一遍**的可见性 —— 教程第一次出字
+	# 那一下右席会压在字上、环也不让位，得等下一次刷新才纠正。所以这里只调**一次** `_refresh_ui()`，
+	# 就要求已经让位；再调一次就要求已经搬回。
+	var gm = scene.game_manager
+	if gm == null:
+		return
+	gm.tutorial_level0_phase = 3            # 第零关第 3 步 = 牌局练习，教程文本在场
+	scene.call("_refresh_ui")
+	_check(scene.tutorial_label.visible and not scene.ui_seats.layout_around(),
+		"一遍 _refresh_ui 内完成让位：文本已出字 + 卡已退回顶部弧")
+	var ring = scene.ui_ring
+	_check(ring == null or ring.node == null or not ring.node.visible,
+		"同一遍里方向环也已让位（环与教程文本占同一块区域）")
+	gm.tutorial_level0_phase = 0
+	scene.call("_refresh_ui")
+	_check(not scene.tutorial_label.visible and scene.ui_seats.layout_around(),
+		"教程结束的那一遍就搬回围坐（不用等第二次刷新）")
 
 
 # 卡内 Label 的盒子是否都在卡里 / 牌背堆是否让过「手牌 N」行。
