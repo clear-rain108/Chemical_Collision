@@ -19,8 +19,9 @@
 #   y 186 .. 238   模式窄条    （右栏常驻：特殊模式差异 / 补充规则四项；教程局隐藏）
 #   y 287 .. 400   中央内容    （出牌槽 + 副标题 + 牌库堆；左让抽屉、右让操作面板列）
 #   y 186 .. 402   桌面（桌沿）  （§3.8：原方向环 = 桌沿，316..818 × 186..402，圆心 (567,294)）
-#   y 244 .. 330   侧席卡      （§3.8：1~3 个人机时左 80..260 / 右 874..1054，围着桌面坐；
-#                              顶席 477..657 × 96..182 仍在席位带里）
+#   y 244 .. 330   侧席下排    （§3.8：左 80..260 / 右 874..1054，1~7 个人机都有）
+#   y  96 .. 182   顶带席位    （§3.8：顶排 1~3 张 + 侧席上排 0~2 张都落在这条带里 ——
+#                              席位带 62..186 的带底没变，卡正好坐在桌沿上）
 #   y 426 .. 466   提示条      （CardInfoLabel，底板底部居中，下沿与底板齐平）
 #   y 186 .. 466   日志抽屉    （左下角，向上生长：标题条 + 正文；浮在底板上）
 #   y 466 .. 490   手牌小标题  （「我的手牌:」，抽屉下沿 / 底板下沿都让开这 24px）
@@ -101,8 +102,8 @@ const RING_ARROW_HALF_W := 7.5       # 箭头半宽
 # 环的顶边正好压在带底上，卡坐在桌沿上。
 #
 # 两套排法（同一入口 seat_rects(n, around)）：
-#   around = true（§3.8，1~3 人且教程文本不在场）→ 三面围坐，见下方 SIDE_SEAT 常量；
-#   around = false（§3.7 弧上等分）→ 4 人以上 + 教程期回退，**卡心沿一道上凸弧等分**，
+#   around = true（§3.8，1~7 人且教程文本不在场）→ 三面围坐，见下方「三面围坐」常量块；
+#   around = false（§3.7 弧上等分）→ 教程期回退 / 8 人机以上，**卡心沿一道上凸弧等分**，
 #   弧幅由卡高决定 —— 卡越小、余量越大、弧越明显：
 #   1~3 个人机 → 180×86，两端顶 96、中间顶 72（弧幅 24）
 #   4 个        → 160×76，两端顶 106、中间顶 76（弧幅 34）
@@ -131,21 +132,38 @@ const SEAT_BAND_BOTTOM := 186.0      # 日志抽屉 / 教程文本的顶
 const SEAT_MAX := 7                  # 8 人局 = 玩家 + 7 个人机
 
 # ---- 三面围坐（§3.8）----
-# 1~3 个人机时不再挤在顶上一条带里，而是**围着桌面坐**（左 / 上 / 右）：
-#   左席  80..260 × 244..330  —— 内沿 260 距环左极点 316 有 56；
-#   右席 874..1054 × 244..330 —— 内沿 874 距环右极点 818 有 56；
-#   顶席 477..657 × 96..182   —— 卡心 = 桌面中线 567，卡底 = 席位带底 - 4。
-# 左右关于 x = 567 严格镜像（卡心 170 / 964），三张一起看就是「坐在桌子那头」。
+# 人机数再多也不再「挤回顶上一道弧」：1~7 个人机全部围着桌面坐，座位摆成马蹄形 ——
+# 左右两列各两个（上排 / 下排），顶上 1~3 个：
+#   下排（左右各一，y 244..330）：左 80..260 / 右 874..1054 —— 内沿距环极点 56
+#   上排（左右各一，y  96..182）：左 80..260 / 右 874..1054 —— 与顶排同一条带
+#   顶排：1 张 477..657（卡心 = 桌面中线 567）
+#         2 张 329..509 + 625..805（缝 116）
+#         3 张 319..423 + 515..619 + 711..815（**小卡** 104×52，缝 92，卡底仍 182）
+# 槽位永远按这个顺序发牌：左下 → 左上 → 顶左 → 顶中 → 顶右 → 右上 → 右下，
+# 也就是「从左边下排起沿桌沿顺时针」（以 (567,294) 为极点看，极角严格递减）。
+# 任意 n 取这条序列的**前 n 个**：1 → 顶 / 2 → 左下 + 右下 / 3 → 左下 + 顶 + 右下 /
+# 4 → 左下 + 顶排两张 + 右下 / 5 → 左下 + 左上 + 顶 + 右上 + 右下 / 6 → 再加顶排两张 /
+# 7 → 满座＝侧 4 张大卡 + 顶 3 张小卡。每一档都关于 x = 567 严格镜像。
 #
 # 56 这个数不是随手取的：右席必须让开牌库堆（826..870）与弃牌 chip（818..870），
 # 所以右席左沿下限 = 874；左右对称就得到左席内沿 260。代价是两张卡离桌沿一臂远，
 # 换来的是「不动牌库堆 / 不动抽屉上限 / 不动模式窄条」。
 #
-# 纵向 244..330：上让模式窄条（底 238）+ 6；下让操作面板列的实际最高顶 348（见 ACTION_TOP_REAL）。
+# 下排纵向 244..330：上让模式窄条（底 238）+ 6，下让操作面板列实际最高顶 348（ACTION_TOP_REAL）。
+# 上排纵向 96..182 = 席位带底 186 − 4 − 大卡高 86：与顶排卡底同一条线，都踩在桌沿上。
 # 卡高仍是 86（与大卡同档）→ 卡内元素不用重排，seat_metrics() 一套通用。
-const SIDE_SEAT_TOP := 244.0         # 模式窄条底 238 + 6
+#
+# 为什么只有 7 个位置（SEAT_AROUND_MAX）：8 人局 = 玩家 + 7 个人机已经是满座；
+# 每条侧边只有 234 高（96..330），只放得下 2 张 86 高的卡（3 张要 86×3 + 2×12 = 282）；
+# 顶排三张 180 宽并排要 540 + 两个缝，而带里真正能用的只有 260..874（614）——
+# 缝只剩 37 且贴死两侧上排席，所以满座把顶排压成小卡：104×3 + 2×92 = 496。
+const SIDE_SEAT_TOP := 244.0         # 下排顶 = 模式窄条底 238 + 6
 const SIDE_SEAT_BOTTOM := 330.0      # = 244 + 86（大卡高）
 const SIDE_SEAT_GAP := 56.0          # 侧席内沿距环极点（左 260 | 316、右 818 | 874）
+const SIDE_SEAT_UPPER_TOP := 96.0    # 上排顶 = 席位带底 186 − 4 − 86（与顶排卡底同线）
+const SEAT_TOP_PAIR_GAP := 116.0     # 顶排两张（n = 4 / 6）：两张 180 之间留 116
+const SEAT_TOP_TRIO_GAP := 92.0      # 顶排三张（n = 7）：三张 104 之间各留 92
+const SEAT_AROUND_MAX := 7           # 围坐最多 7 个人机（= 8 人局的满座）
 
 
 # ---- 席位卡卡内元素 ----
@@ -409,22 +427,23 @@ static func seat_arc_lift(n: int) -> float:
 	return SEAT_ARC_BIG
 
 
-# n = 人机数（不含玩家自己）。返回每张卡的矩形，顺序即座位顺序（左 → 右）。
+# n = 人机数（不含玩家自己）。返回每张卡的矩形，顺序即出牌顺序
+# （围坐位：左下 → 左上 → 顶排 → 右上 → 右下；弧位：左 → 右）。
 #
-# around = false（默认，§3.7 弧上等分 —— 4 人以上 / 教程期回退用）：
+# around = false（默认，§3.7 弧上等分 —— 教程期回退 / 8 人机以上用）：
 #   u  = i / (n − 1) ∈ [0,1]                    —— 卡心在这条区间里等分
 #   x  = 44 + u · (816 − 44 − w)                 —— 两端卡贴住 44 / 816
 #   top = base − lift · (1 − (2u − 1)²)          —— 两端 0、中间抬满（抛物线弧）
 #   base = 186 − 4 − h                           —— 两端卡底 182（基准线），中间随弧抬起
 #
-# around = true（§3.8 三面围坐 —— 1~3 人且教程文本不在场）见 seat_around_rects()。
+# around = true（§3.8 三面围坐 —— 1~7 人且教程文本不在场）见 seat_around_rects()。
 static func seat_rects(n: int, around: bool = false) -> Array:
 	var out: Array = []
 	if n <= 0:
 		return out
 	var total: int = mini(n, SEAT_MAX)
-	if around and total <= 3:
-		return seat_around_rects(total)
+	if around and n <= SEAT_AROUND_MAX:
+		return seat_around_rects(n)
 	var size: Vector2 = seat_card_size(total)
 	var lift: float = seat_arc_lift(total)
 	var base_top: float = SEAT_BAND_BOTTOM - SEAT_ARC_BOTTOM_PAD - size.y
@@ -450,34 +469,107 @@ static func side_seat_top_rect() -> Rect2:
 		SEAT_BAND_BOTTOM - SEAT_ARC_BOTTOM_PAD - size.y, size.x, size.y)
 
 
-# 左席：内沿距环左极点 SIDE_SEAT_GAP（80..260 × 244..330）
+# 下排左席：内沿距环左极点 SIDE_SEAT_GAP（80..260 × 244..330）
 static func side_seat_left_rect() -> Rect2:
 	var size: Vector2 = SEAT_SIZE_BIG
 	return Rect2(RING_LEFT - SIDE_SEAT_GAP - size.x, SIDE_SEAT_TOP, size.x, size.y)
 
 
-# 右席：内沿距环右极点 SIDE_SEAT_GAP（874..1054 × 244..330），同时让开牌库堆 870
+# 下排右席：内沿距环右极点 SIDE_SEAT_GAP（874..1054 × 244..330），同时让开牌库堆 870
 static func side_seat_right_rect() -> Rect2:
 	var size: Vector2 = SEAT_SIZE_BIG
 	return Rect2(RING_RIGHT + SIDE_SEAT_GAP, SIDE_SEAT_TOP, size.x, size.y)
 
 
-# 三面围坐：n = 1 → 只有顶席（一个对手坐在对面）；n = 2 → 左 + 右；
-# n = 3 → 左 + 顶 + 右。顺序仍是「左 → 右」= 出牌顺序（与环的流向同向）。
+# 上排左席（5 人以上才用）：与下排同一条竖线，卡底 182 = 席位带底 − 4（80..260 × 96..182）
+static func side_seat_left_upper_rect() -> Rect2:
+	var size: Vector2 = SEAT_SIZE_BIG
+	return Rect2(RING_LEFT - SIDE_SEAT_GAP - size.x, SIDE_SEAT_UPPER_TOP, size.x, size.y)
+
+
+# 上排右席（5 人以上才用）：874..1054 × 96..182
+static func side_seat_right_upper_rect() -> Rect2:
+	var size: Vector2 = SEAT_SIZE_BIG
+	return Rect2(RING_RIGHT + SIDE_SEAT_GAP, SIDE_SEAT_UPPER_TOP, size.x, size.y)
+
+
+# 顶排两张（n = 4 / 6）：两张大卡夹着桌面中线摆，中间留 SEAT_TOP_PAIR_GAP
+# → 329..509 与 625..805（卡心 419 / 715，关于 567 镜像）
+static func side_seat_top_pair() -> Array:
+	var size: Vector2 = SEAT_SIZE_BIG
+	var span: float = size.x * 2.0 + SEAT_TOP_PAIR_GAP
+	var left: float = RING_CENTER.x - span * 0.5
+	var top: float = SEAT_BAND_BOTTOM - SEAT_ARC_BOTTOM_PAD - size.y
+	return [Rect2(left, top, size.x, size.y),
+		Rect2(left + size.x + SEAT_TOP_PAIR_GAP, top, size.x, size.y)]
+
+
+# 顶排三张（n = 7 满座）：三张**小卡** —— 180 宽的三张并排要 540 + 两个缝，
+# 而顶排真正能用的只有 260..874（614），缝只剩 37 且会贴死两侧上排席；
+# 104×3 + 2×92 = 496 正好，卡底仍钉在 182 上（319..423 + 515..619 + 711..815 × 130..182）
+static func side_seat_top_trio() -> Array:
+	var size: Vector2 = SEAT_SIZE_SMALL
+	var span: float = size.x * 3.0 + SEAT_TOP_TRIO_GAP * 2.0
+	var left: float = RING_CENTER.x - span * 0.5
+	var top: float = SEAT_BAND_BOTTOM - SEAT_ARC_BOTTOM_PAD - size.y
+	var out: Array = []
+	for i in range(3):
+		out.append(Rect2(left + (size.x + SEAT_TOP_TRIO_GAP) * float(i),
+			top, size.x, size.y))
+	return out
+
+
+# 三面围坐（§3.8）：槽位按「左下 → 左上 → 顶左 → 顶中 → 顶右 → 右上 → 右下」固定，
+# n 张就取前 n 个（所以每一档都关于 x = 567 严格镜像、出牌顺序顺时针）：
+#   1 → 顶
+#   2 → 左下 + 右下
+#   3 → 左下 + 顶 + 右下
+#   4 → 左下 + 顶排两张 + 右下
+#   5 → 左下 + 左上 + 顶 + 右上 + 右下
+#   6 → 左下 + 左上 + 顶排两张 + 右上 + 右下
+#   7 → 左下 + 左上 + 顶排三张（小卡）+ 右上 + 右下
 static func seat_around_rects(n: int) -> Array:
 	var out: Array = []
-	var total: int = clampi(n, 0, 3)
+	var total: int = clampi(n, 0, SEAT_AROUND_MAX)
 	if total <= 0:
 		return out
+	var pair: Array = side_seat_top_pair()
 	match total:
 		1:
 			out.append(side_seat_top_rect())
 		2:
 			out.append(side_seat_left_rect())
 			out.append(side_seat_right_rect())
-		_:
+		3:
 			out.append(side_seat_left_rect())
 			out.append(side_seat_top_rect())
+			out.append(side_seat_right_rect())
+		4:
+			out.append(side_seat_left_rect())
+			out.append(pair[0])
+			out.append(pair[1])
+			out.append(side_seat_right_rect())
+		5:
+			out.append(side_seat_left_rect())
+			out.append(side_seat_left_upper_rect())
+			out.append(side_seat_top_rect())
+			out.append(side_seat_right_upper_rect())
+			out.append(side_seat_right_rect())
+		6:
+			out.append(side_seat_left_rect())
+			out.append(side_seat_left_upper_rect())
+			out.append(pair[0])
+			out.append(pair[1])
+			out.append(side_seat_right_upper_rect())
+			out.append(side_seat_right_rect())
+		_:
+			var trio: Array = side_seat_top_trio()
+			out.append(side_seat_left_rect())
+			out.append(side_seat_left_upper_rect())
+			out.append(trio[0])
+			out.append(trio[1])
+			out.append(trio[2])
+			out.append(side_seat_right_upper_rect())
 			out.append(side_seat_right_rect())
 	return out
 
@@ -868,77 +960,142 @@ static func band_violations() -> Array:
 		for sr in seat_rects(n):
 			if sr.intersects(tutorial_band()):
 				out.append("席位卡 %s 压到教程文本带 %s" % [str(sr), str(tutorial_band())])
-	# ---- 三面围坐（§3.8）：1~3 个人机时左 / 上 / 右各一张大卡，围着桌面坐 ----
-	# 这是**第二套排法**，与上面的弧位并存：弧位管「教程期回退 / 4 人以上」，
-	# 围坐位管「教程文本不在场的 1~3 人局」。两套都由 seat_rects(n, around) 一个入口给。
-	for n in [1, 2, 3]:
+	# ---- 三面围坐（§3.8）：1~7 个人机围着桌面坐 ----
+	# 这是**第二套排法**，与上面的弧位并存：弧位管「教程期回退 / 8 人机以上（不会出现）」，
+	# 围坐位管「教程文本不在场的 1~7 人局」。两套都由 seat_rects(n, around) 一个入口给。
+	# 槽位只有 7 个（SEAT_AROUND_MAX），每一档都是「取前 n 个槽 + 关于 567 镜像」，所以这里
+	# 同时断言：尺寸档（满座顶排三张是小卡）/ 槽位单一真源 / 不叠 / 镜像 / 极角单调。
+	var around_slots: Array = [side_seat_left_rect(), side_seat_left_upper_rect(),
+		side_seat_top_rect(), side_seat_right_upper_rect(), side_seat_right_rect()]
+	around_slots.append_array(side_seat_top_pair())
+	around_slots.append_array(side_seat_top_trio())
+	for n in range(1, SEAT_AROUND_MAX + 1):
 		var around: Array = seat_around_rects(n)
 		if around.size() != n:
 			out.append("围坐位：%d 个人机排出 %d 张卡" % [n, around.size()])
 			continue
 		for i in range(around.size()):
 			var sr: Rect2 = around[i]
+			# 尺寸档：n ≤ 6 全是大卡；n = 7 顶排三张（下标 2 / 3 / 4）压到小卡
+			var want: Vector2 = SEAT_SIZE_SMALL if (n == 7 and i >= 2 and i <= 4) else SEAT_SIZE_BIG
+			if not sr.size.is_equal_approx(want):
+				out.append("围坐位 %d 人 #%d 尺寸 %s ≠ %s" % [n, i + 1, str(sr.size), str(want)])
+			var known := false
+			for slot in around_slots:
+				if sr.is_equal_approx(slot):
+					known = true
+			if not known:
+				out.append("围坐位 %d 人 #%d %s 不是任何槽位" % [n, i + 1, str(sr)])
 			if not table.encloses(sr):
-				out.append("围坐位 #%d %s 出了桌面底板 %s" % [i + 1, str(sr), str(table)])
+				out.append("围坐位 %d 人 #%d %s 出了桌面底板 %s"
+					% [n, i + 1, str(sr), str(table)])
+			# 顶带（顶排 / 上排侧席，卡底 182）不许下探到 186 —— 那是抽屉 / 教程文本带的顶。
+			# 下排侧席 244..330 是**刻意**坐到带底之外的（教程期由 _around_ok 挡掉，不进围坐位）。
+			if sr.end.y <= SIDE_SEAT_TOP:
+				if sr.end.y > SEAT_BAND_BOTTOM:
+					out.append("围坐位 %d 人 #%d 顶带卡底 %.0f 压到抽屉 / 教程文本顶 %.0f"
+						% [n, i + 1, sr.end.y, SEAT_BAND_BOTTOM])
+				if sr.intersects(tutorial_band()):
+					out.append("围坐位 %d 人 #%d 顶带卡 %s 压到教程文本带 %s"
+						% [n, i + 1, str(sr), str(tutorial_band())])
 			if sr.intersects(hint_strip()):
-				out.append("围坐位 #%d %s 压到提示条" % [i + 1, str(sr)])
-			if not sr.size.is_equal_approx(SEAT_SIZE_BIG):
-				out.append("围坐位 #%d 尺寸 %s ≠ 大卡 %s"
-					% [i + 1, str(sr.size), str(SEAT_SIZE_BIG)])
-		if n >= 2:
-			var left_seat := side_seat_left_rect()
-			var right_seat := side_seat_right_rect()
-			if left_seat.end.x > RING_LEFT + 0.01:
-				out.append("左席右 %.0f 压到桌面左极点 %.0f" % [left_seat.end.x, RING_LEFT])
-			if not is_equal_approx(RING_LEFT - left_seat.end.x, SIDE_SEAT_GAP):
-				out.append("左席内沿 %.0f 距桌面左极点 %.0f ≠ SIDE_SEAT_GAP %.0f"
-					% [left_seat.end.x, RING_LEFT, SIDE_SEAT_GAP])
-			if left_seat.position.x < SEAT_BAND_LEFT:
-				out.append("左席左 %.0f 出画布 %.0f" % [left_seat.position.x, SEAT_BAND_LEFT])
-			if right_seat.position.x < RING_RIGHT - 0.01:
-				out.append("右席左 %.0f 压到桌面右极点 %.0f" % [right_seat.position.x, RING_RIGHT])
-			if not is_equal_approx(right_seat.position.x - RING_RIGHT, SIDE_SEAT_GAP):
-				out.append("右席内沿 %.0f 距桌面右极点 %.0f ≠ SIDE_SEAT_GAP %.0f"
-					% [right_seat.position.x, RING_RIGHT, SIDE_SEAT_GAP])
-			if right_seat.position.x < deck_pile_rect().end.x:
-				out.append("右席左 %.0f 压到牌库堆右 %.0f"
-					% [right_seat.position.x, deck_pile_rect().end.x])
-			if right_seat.end.x > TABLE_RIGHT:
-				out.append("右席右 %.0f 出桌面底板右 %.0f" % [right_seat.end.x, TABLE_RIGHT])
-			# 左右镜像：两张卡心的中点 = 桌面中线（三张一起看才是「坐一圈」）
-			if not is_equal_approx(left_seat.get_center().x + right_seat.get_center().x,
+				out.append("围坐位 %d 人 #%d %s 压到提示条" % [n, i + 1, str(sr)])
+			# 按出牌顺序相邻的两张不许叠（满座时顶排缝只有 92、顶排与上排侧席缝 59）
+			if i > 0 and sr.intersects(around[i - 1]):
+				out.append("围坐位 %d 人 #%d %s 与前一张 %s 重叠"
+					% [n, i + 1, str(sr), str(around[i - 1])])
+		# 关于桌面中线镜像：第 i 张与第 n − 1 − i 张卡心之和 = 567 × 2（中间那张自己配自己）
+		for i in range(around.size()):
+			var mirror: Rect2 = around[around.size() - 1 - i]
+			if not is_equal_approx(around[i].get_center().x + mirror.get_center().x,
 					RING_CENTER.x * 2.0):
-				out.append("侧席没关于桌面中线镜像（心 %.0f / %.0f，中线 %.0f）"
-					% [left_seat.get_center().x, right_seat.get_center().x, RING_CENTER.x])
-			for pair in [["左席", left_seat], ["右席", right_seat]]:
-				if pair[1].position.y < MODE_STRIP_TOP + MODE_STRIP_H:
-					out.append("%s顶 %.0f 压到模式窄条底 %.0f"
-						% [pair[0], pair[1].position.y, MODE_STRIP_TOP + MODE_STRIP_H])
-				# 侧席底 330 落在 ACTION_TOP_MIN(300) 与真实最高面板顶 348 之间：
-				# 这里用 ACTION_TOP_REAL 断言（ACTION_TOP_MIN 是「别顶到标题」的下限，不是这条）
-				if pair[1].end.y > ACTION_TOP_REAL - 12.0:
-					out.append("%s底 %.0f 压到操作面板列（实际最高顶 %.0f − 12）"
-						% [pair[0], pair[1].end.y, ACTION_TOP_REAL])
-				if not is_equal_approx(pair[1].position.y, SIDE_SEAT_TOP):
-					out.append("%s顶 %.0f ≠ SIDE_SEAT_TOP %.0f"
-						% [pair[0], pair[1].position.y, SIDE_SEAT_TOP])
-		if n == 1 or n == 3:
-			var top_seat := side_seat_top_rect()
-			if not is_equal_approx(top_seat.get_center().x, RING_CENTER.x):
-				out.append("顶席卡心 x %.0f ≠ 桌面中线 %.0f"
-					% [top_seat.get_center().x, RING_CENTER.x])
-			if top_seat.end.y > SEAT_BAND_BOTTOM:
-				out.append("顶席底 %.0f 压到席位带底 %.0f" % [top_seat.end.y, SEAT_BAND_BOTTOM])
-			if top_seat.position.y < TABLE_TOP:
-				out.append("顶席顶 %.0f 顶到桌面底板顶 %.0f" % [top_seat.position.y, TABLE_TOP])
-			if top_seat.intersects(tutorial_band()):
-				out.append("顶席 %s 压到教程文本带 %s" % [str(top_seat), str(tutorial_band())])
+				out.append("围坐位 %d 人 #%d / #%d 没关于桌面中线镜像"
+					% [n, i + 1, around.size() - i])
+		# 出牌顺序 = 顺时针：以桌面圆心 (567,294) 为极点，极角必须严格递减
+		for i in range(1, around.size()):
+			var prev_c: Vector2 = around[i - 1].get_center()
+			var cur_c: Vector2 = around[i].get_center()
+			var a0: float = atan2(RING_CENTER.y - prev_c.y, prev_c.x - RING_CENTER.x)
+			var a1: float = atan2(RING_CENTER.y - cur_c.y, cur_c.x - RING_CENTER.x)
+			if a1 >= a0 - 0.0001:
+				out.append("围坐位 %d 人 #%d（%.1f°）没比 #%d（%.1f°）更顺时针"
+					% [n, i + 1, rad_to_deg(a1), i, rad_to_deg(a0)])
+	# 侧席下排 / 上排：内沿 56、上排与下排同一条竖线、上排卡底 182、两排互不相交
+	var lower_l := side_seat_left_rect()
+	var lower_r := side_seat_right_rect()
+	var upper_l := side_seat_left_upper_rect()
+	var upper_r := side_seat_right_upper_rect()
+	if lower_l.end.x > RING_LEFT + 0.01:
+		out.append("左席右 %.0f 压到桌面左极点 %.0f" % [lower_l.end.x, RING_LEFT])
+	if not is_equal_approx(RING_LEFT - lower_l.end.x, SIDE_SEAT_GAP):
+		out.append("左席内沿 %.0f 距桌面左极点 %.0f ≠ SIDE_SEAT_GAP %.0f"
+			% [lower_l.end.x, RING_LEFT, SIDE_SEAT_GAP])
+	if lower_l.position.x < SEAT_BAND_LEFT:
+		out.append("左席左 %.0f 出画布 %.0f" % [lower_l.position.x, SEAT_BAND_LEFT])
+	if lower_r.position.x < RING_RIGHT - 0.01:
+		out.append("右席左 %.0f 压到桌面右极点 %.0f" % [lower_r.position.x, RING_RIGHT])
+	if not is_equal_approx(lower_r.position.x - RING_RIGHT, SIDE_SEAT_GAP):
+		out.append("右席内沿 %.0f 距桌面右极点 %.0f ≠ SIDE_SEAT_GAP %.0f"
+			% [lower_r.position.x, RING_RIGHT, SIDE_SEAT_GAP])
+	if lower_r.position.x < deck_pile_rect().end.x:
+		out.append("右席左 %.0f 压到牌库堆右 %.0f"
+			% [lower_r.position.x, deck_pile_rect().end.x])
+	if lower_r.end.x > TABLE_RIGHT:
+		out.append("右席右 %.0f 出桌面底板右 %.0f" % [lower_r.end.x, TABLE_RIGHT])
+	# 左右镜像：两张卡心的中点 = 桌面中线（坐一圈的那两张必须对称）
+	if not is_equal_approx(lower_l.get_center().x + lower_r.get_center().x,
+			RING_CENTER.x * 2.0):
+		out.append("侧席没关于桌面中线镜像（心 %.0f / %.0f，中线 %.0f）"
+			% [lower_l.get_center().x, lower_r.get_center().x, RING_CENTER.x])
+	for pair in [["下排左席", lower_l], ["下排右席", lower_r]]:
+		if pair[1].position.y < MODE_STRIP_TOP + MODE_STRIP_H:
+			out.append("%s顶 %.0f 压到模式窄条底 %.0f"
+				% [pair[0], pair[1].position.y, MODE_STRIP_TOP + MODE_STRIP_H])
+		# 侧席底 330 落在 ACTION_TOP_MIN(300) 与真实最高面板顶 348 之间：
+		# 这里用 ACTION_TOP_REAL 断言（ACTION_TOP_MIN 是「别顶到标题」的下限，不是这条）
+		if pair[1].end.y > ACTION_TOP_REAL - 12.0:
+			out.append("%s底 %.0f 压到操作面板列（实际最高顶 %.0f − 12）"
+				% [pair[0], pair[1].end.y, ACTION_TOP_REAL])
+		if not is_equal_approx(pair[1].position.y, SIDE_SEAT_TOP):
+			out.append("%s顶 %.0f ≠ SIDE_SEAT_TOP %.0f"
+				% [pair[0], pair[1].position.y, SIDE_SEAT_TOP])
+	if not is_equal_approx(upper_l.position.x, lower_l.position.x) \
+			or not is_equal_approx(upper_r.position.x, lower_r.position.x):
+		out.append("侧席上排与下排不在同一条竖线上（%.0f / %.0f）"
+			% [upper_l.position.x, lower_l.position.x])
+	if not is_equal_approx(upper_l.end.y, SEAT_BAND_BOTTOM - SEAT_ARC_BOTTOM_PAD) \
+			or not is_equal_approx(upper_r.end.y, SEAT_BAND_BOTTOM - SEAT_ARC_BOTTOM_PAD):
+		out.append("侧席上排卡底 %.0f / %.0f ≠ 席位带底 − 4（%.0f）"
+			% [upper_l.end.y, upper_r.end.y, SEAT_BAND_BOTTOM - SEAT_ARC_BOTTOM_PAD])
+	if upper_l.intersects(lower_l) or upper_r.intersects(lower_r):
+		out.append("侧席上排与下排重叠")
+	# 顶席（正对中线那张）：卡心 = 567、卡底 ≤ 186、与教程文本带不相交
+	var top_seat := side_seat_top_rect()
+	if not is_equal_approx(top_seat.get_center().x, RING_CENTER.x):
+		out.append("顶席卡心 x %.0f ≠ 桌面中线 %.0f"
+			% [top_seat.get_center().x, RING_CENTER.x])
+	if top_seat.end.y > SEAT_BAND_BOTTOM:
+		out.append("顶席底 %.0f 压到席位带底 %.0f" % [top_seat.end.y, SEAT_BAND_BOTTOM])
+	if top_seat.position.y < TABLE_TOP:
+		out.append("顶席顶 %.0f 顶到桌面底板顶 %.0f" % [top_seat.position.y, TABLE_TOP])
+	if top_seat.intersects(tutorial_band()):
+		out.append("顶席 %s 压到教程文本带 %s" % [str(top_seat), str(tutorial_band())])
+	# 唯一入口 + 降级：seat_rects(n, true) 一次给够 n 张；8 个人机（不会出现）退回弧位
+	for n in range(1, SEAT_AROUND_MAX + 1):
+		if seat_rects(n, true).size() != n:
+			out.append("seat_rects(%d, true) 排出 %d 张（应为 %d）"
+				% [n, seat_rects(n, true).size(), n])
+	var over_around: Array = seat_rects(SEAT_AROUND_MAX + 1, true)
+	var over_arc: Array = seat_rects(SEAT_AROUND_MAX + 1)
+	if over_around.size() != over_arc.size():
+		out.append("8 个人机没退回弧位（%d 张 ≠ %d 张）"
+			% [over_around.size(), over_arc.size()])
+	elif not over_around.is_empty() and not Rect2(over_around[0]).is_equal_approx(over_arc[0]):
+		out.append("8 个人机没退回弧位（围坐位只到 %d 人）" % SEAT_AROUND_MAX)
 	# 卡内元素不越卡（头像 / 名字 / 手牌数 / 牌背堆 / 徽章 / 圆点）——
-	# 弧位与围坐位都量（围坐位是同一档 180×86，seat_metrics 一套通用）
-	for n in [1, 2, 3, 4, 5, 7]:
-		var variants: Array = [seat_rects(n)]
-		if n <= 3:
-			variants.append(seat_around_rects(n))
+	# 弧位与围坐位都量（围坐位 n ≤ 6 是同一档 180×86，n = 7 顶排三张是小卡，seat_metrics 自动换档）
+	for n in [1, 2, 3, 4, 5, 6, 7]:
+		var variants: Array = [seat_rects(n), seat_around_rects(n)]
 		for seat_set in variants:
 			for sr in seat_set:
 				var m := seat_metrics(sr)

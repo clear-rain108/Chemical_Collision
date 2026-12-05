@@ -82,7 +82,8 @@ func refresh() -> void:
 			_clear()
 		return
 	var seats: Array = _seat_indices(gm)
-	# §3.8：1~3 个人机时三面围坐；教程文本占着右栏上部（620..1125 × 186..284）时右席没有落点，
+	# §3.8：1~7 个人机时三面围坐（8 人局满座 = 侧 4 张大卡 + 顶 3 张小卡）；
+	# 教程文本占着右栏上部（620..1125 × 186..284）时右席没有落点，
 	# 退回顶部弧 —— 口径与 DirectionRing 的「环让位」完全一致（同一块区域只留一个信息源）。
 	# 排法本身进签名：教程文本出现 / 消失时要把卡搬到另一套位置上，否则内容没变就永远换不过去。
 	var around: bool = _around_ok(seats.size())
@@ -102,12 +103,12 @@ func refresh() -> void:
 		_paint_card(cards[i], _seats[i], gm)
 
 
-# 三面围坐能不能用（§3.8）：1~3 个人机，且教程文本不在场。
+# 三面围坐能不能用（§3.8）：1~7 个人机（= 最多 8 人局的满座），且教程文本不在场。
 # 教程文本（Level0Overlay 的右栏上部 620..1125 × 186..284）与围坐的右席正面相撞，
 # 而右席又无处可挪（右有画布边、下有牌库堆），所以教程期整体退回顶部弧位。
 # 判据与 DirectionRing.refresh() 的 tutorial_busy 一致：visible 且有字。
 func _around_ok(n: int) -> bool:
-	if n <= 0 or n > 3:
+	if n <= 0 or n > LayoutScript.SEAT_AROUND_MAX:
 		return false
 	var tut = _ui.tutorial_label
 	if tut == null or not is_instance_valid(tut):
