@@ -342,4 +342,13 @@ func _test_hand_cards_band() -> void:
 	_check(card_top + arc + float(scene.CARD_H) <= LayoutScript.CANVAS_H,
 		"弧形最低那张牌底 %.0f 不出画布 %.0f"
 			% [card_top + arc + float(scene.CARD_H), LayoutScript.CANVAS_H])
+	# 扇形（§3.9）：旋转把外圈那张的角再往下推 ov.y（8° 时 6.0px），
+	# 所以「下沉 + 旋转外扩」一起花带底那 20px 空档 —— 只算下沉会得出「还有 8px 余量」的错觉。
+	var ov: Vector2 = scene.call("_hand_fan_overhang", 8)
+	_check(arc + ov.y <= slack + 0.01,
+		"弧形下沉 %.0f + 旋转外扩 %.1f ≤ 带底空档 %.0f（旋转也算进纵向预算）"
+			% [arc, ov.y, slack])
+	_check(card_top + arc + float(scene.CARD_H) + ov.y <= LayoutScript.CANVAS_H,
+		"弧形 + 扇形最低那张牌底 %.0f 不出画布 %.0f"
+			% [card_top + arc + float(scene.CARD_H) + ov.y, LayoutScript.CANVAS_H])
 

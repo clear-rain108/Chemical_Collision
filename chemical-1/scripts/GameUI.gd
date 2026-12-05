@@ -218,15 +218,18 @@ const HOVER_LEAVE_DELAY_MS := 140       # 仍在手牌容器内但已不在任�
 const HOVER_ANIM_MS := 80               # 抬起 / 落下补间时长（三次缓出）
 const HOVER_EXIT_GRACE := 14.0          # 手牌上沿容错带：抬起牌顶边与容器顶边重合，贴边滑过不落牌
 
-# 手牌弧形（M3）：中间高、两边低的浅弧，只动 y 不动 x，牌面不旋转。
-#   · 为什么只做 y：牌面一旋转，命中矩形（_card_hover_rect / _card_core_rect）、
-#     拖拽幽灵、紧凑牌面（内容左对齐）全都要跟着转，收益不抵复杂度。
+# 手牌弧形 + 扇形（M3 / §3.9）：中间高、两边低的浅弧，两侧的牌再微微外转（±8° 封顶）。
 #   · 为什么是「两边下沉」而不是「正中上抬」：手牌带上沿只剩 HOVER_LIFT(20) 的悬停余量，
 #     正中上抬后那张牌一悬停就顶出带外（y<0）；把弧整体压在基准行之下，悬停余量一分不动。
-#   · 下沉量上限：带底原有 20px 空档（HAND_H 158 − 牌高 118 − 悬停余量 20），所以 LIFT ≤ 20。
-#     取 16 → 最外侧牌底落在 644，离画布底 648 还留 4px（不贴边，看着不像掉出屏幕）。
+#   · 下沉量上限变小了：旋转会再吃掉一点纵向 —— 95×118 转 8° 后外包框上下各外扩 6.0px，
+#     带底空档 20 要同时装「下沉 12 + 旋转 6 = 18」，所以 LIFT 从 16 收到 12（16+6=22 会出带）。
+#   · 旋转角度：每远离正中一张多转 2°、两端封顶 8°。8° 时横向外扩 7.75px，
+#     _layout_hand_cards 用 _hand_fan_overhang(n) 在左右各留这一段，两端的牌才不会被裁掉。
 const HAND_ARC_ENABLED := true
-const HAND_ARC_LIFT := 16.0             # 最外侧牌相对正中牌的最大下沉量
+const HAND_ARC_LIFT := 12.0             # 最外侧牌相对正中牌的最大下沉量（+ 旋转外扩 6 ≤ 带底空档 20）
+const HAND_FAN_ENABLED := true
+const HAND_FAN_DEG_PER_CARD := 2.0      # 每远离正中一张，多转 2°
+const HAND_FAN_MAX_DEG := 8.0           # 两端封顶（牌再多也不继续扭）
 
 # 卡面化合价文本（多价元素会顶出卡边，见 _fit_card_valence）
 # 实测：Cl "-1 +1 +3 +5 +7" 在 13px 下 85px（=整张卡宽），触屏 15px 达 98px；
@@ -1894,6 +1897,15 @@ func _hand_arc_lift(n: int) -> float:
 	return ui_hand._hand_arc_lift(n)
 
 
+# 扇形（§3.9）：第 i 张（共 n 张）的旋转角度（左负右正，两端 ±HAND_FAN_MAX_DEG）/ 旋转外包框外扩量
+func _hand_fan_deg(i: int, n: int) -> float:
+	return ui_hand._hand_fan_deg(i, n)
+
+
+func _hand_fan_overhang(n: int) -> Vector2:
+	return ui_hand._hand_fan_overhang(n)
+
+
 func _finish_drag(drop_pos: Vector2 = Vector2.INF) -> void:
 	ui_hand._finish_drag(drop_pos)
 
@@ -1991,6 +2003,15 @@ func _tween_card_scale(btn: Button, target: float) -> void:
 
 func _kill_scale_tween(btn: Button) -> void:
 	ui_hand._kill_scale_tween(btn)
+
+
+# 旋转补间（§3.9）：悬停那张「立正」到 0°、落下回扇形角度
+func _tween_card_rot(btn: Button, target_deg: float) -> void:
+	ui_hand._tween_card_rot(btn, target_deg)
+
+
+func _kill_rot_tween(btn: Button) -> void:
+	ui_hand._kill_rot_tween(btn)
 
 func _show_card_detail(btn: Button) -> void:
 	ui_hand._show_card_detail(btn)

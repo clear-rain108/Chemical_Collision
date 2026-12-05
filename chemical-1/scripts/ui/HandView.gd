@@ -417,20 +417,57 @@ func _hand_arc_lift(n: int) -> float:
 	return _hand_arc_offset(0, n)
 
 
+# ============================================================
+# 手牌扇形（§3.9）：第 i 张（共 n 张）绕自身中心旋转的角度
+# ============================================================
+# 左负右正（Godot 里正角 = 顺时针）：左边的牌逆时针翘、右边的牌顺时针翘，
+# 合起来就是一把握在手里的扇形。每远离正中一张多转 DEG_PER_CARD，两端封顶 MAX_DEG ——
+# 牌再多也不会继续扭（12 张时两端仍是 ±8，只是中间的过渡更密）。
+# n ≤ 2 恒 0：两张牌硬转只会看起来像歪掉，不是「扇」。
+func _hand_fan_deg(i: int, n: int) -> float:
+	if not _ui.HAND_FAN_ENABLED or n < 3:
+		return 0.0
+	var idx: int = clampi(i, 0, n - 1)
+	var off: float = float(idx) - float(n - 1) * 0.5
+	return clampf(off * _ui.HAND_FAN_DEG_PER_CARD,
+		-_ui.HAND_FAN_MAX_DEG, _ui.HAND_FAN_MAX_DEG)
+
+
+# 旋转后外包框相对原矩形的外扩量（每边一半）：x 给左右居中留白、y 给拖拽指示线与带内判定。
+# 绕中心转 θ 的 w×h 矩形，半宽 = (w·cosθ + h·sinθ)/2、半高 = (w·sinθ + h·cosθ)/2，
+# 减去原来的 w/2、h/2 就是每边多出来的像素（8° 时 95×118 → x 7.75 / y 6.04）。
+func _hand_fan_overhang(n: int) -> Vector2:
+	if n <= 0:
+		return Vector2.ZERO
+	var deg: float = absf(_hand_fan_deg(0, n))
+	if deg <= 0.0001:
+		return Vector2.ZERO
+	var r: float = deg_to_rad(deg)
+	var w: float = _ui.CARD_W
+	var h: float = _ui.CARD_H
+	var cr: float = cos(r)
+	var sr: float = sin(r)
+	return Vector2((w * cr + h * sr) * 0.5 - w * 0.5,
+		(w * sr + h * cr) * 0.5 - h * 0.5)
+
+
 # -------- 搬运自 scripts/GameUI.gd 第 4641-4960 行 --------
 # -------- 手牌重叠排列：一行居中，牌多时自动压缩间距 --------
 func _layout_hand_cards() -> void:
 	if not _ui.hand_container: return
 	var n = _ui.hand_buttons.size()
 	if n == 0: return
-	var avail = _ui.hand_container.size.x
+	# 扇形会把两端的牌转出原地：左右各留 ov.x 的白，否则最外侧那张的角会被容器裁掉。
+	# 留白只影响「可用宽度」，居中结果不变 —— ov.x + (avail − 2·ov.x − total)/2 与原式同值。
+	var ov: Vector2 = _hand_fan_overhang(n)
+	var avail = maxf(_ui.CARD_W, _ui.hand_container.size.x - ov.x * 2.0)
 	# 不叠卡时能容纳的最大张数；超过后主动叠起（step 上限 CARD_STEP_MAX）
 	var plain_max: int = int((avail + _ui.CARD_GAP) / (_ui.CARD_W + _ui.CARD_GAP))
 	var step = _ui.CARD_W + _ui.CARD_GAP
 	if n > plain_max and n > 1:
 		step = min(_ui.CARD_STEP_MAX, (avail - _ui.CARD_W) / float(n - 1))
 	var total = _ui.CARD_W + step * (n - 1)
-	var start_x = max(0.0, (avail - total) * 0.5)
+	var start_x = ov.x + max(0.0, (avail - total) * 0.5)
 	var base_y = _ui.hand_container.size.y - _ui.CARD_H - _ui.HOVER_LIFT
 	# 重叠到露出不足 72% 时切换紧凑牌面（内容靠左，保证露出的左条整齐可读）
 	var compact = step < _ui.CARD_W * 0.72
@@ -442,6 +479,9 @@ func _layout_hand_cards() -> void:
 		_ui._kill_hover_tween(btn)
 		# 缩放同理：重排是「瞬时整排落位」，残留的缩放补间会把牌撑在 1.06 上
 		_ui._kill_scale_tween(btn)
+		# 旋转同理（§3.9）：悬停「立正」的补间还没走完就重排，牌会歪着落位
+		_ui._kill_rot_tween(btn)
+		# 绕中心转：pivot 必须写在 rotation 之前，否则整张卡会绕着左上角「甩」出去
 		btn.pivot_offset = Vector2(_ui.CARD_W, _ui.CARD_H) * 0.5
 		# 悬停中的牌保持放大档（重建后 _hover_idx 不变，状态机不会重新触发）
 		var sc: float = _ui.HAND_HOVER_SCALE if i == _ui._hover_idx else (_ui.HAND_SELECT_SCALE if i in _ui.selected_indices else 1.0)
@@ -456,6 +496,11 @@ func _layout_hand_cards() -> void:
 		btn.position = Vector2(at_x, at_y - lift)
 		btn.set_meta("base_pos", Vector2(at_x, at_y))
 		btn.set_meta("hand_idx", i)
+		# 扇形（§3.9）：静止角度写进 meta，_apply_hover 落下时按它转回去；
+		# 悬停中的那张要保持「立正」（重建后 _hover_idx 不变，状态机不会重新触发）
+		var deg: float = _hand_fan_deg(i, n)
+		btn.rotation_degrees = 0.0 if i == _ui._hover_idx else deg
+		btn.set_meta("fan_deg", deg)
 		btn.z_index = _ui.Z_HAND_SELECTED if i in _ui.selected_indices else 0
 		_ui._apply_card_compact(btn, compact)
 
@@ -611,14 +656,15 @@ func _make_drag_ghost(src: Button, alpha: float) -> Control:
 	return ghost
 
 
-# 插入位置指示线（主题蓝竖线，高度 = 整排占高：牌高 + 弧形下沉量）
+# 插入位置指示线（主题蓝竖线，高度 = 整排占高：牌高 + 弧形下沉量 + 扇形转出来的那一点）
 func _make_drag_line() -> ColorRect:
 	var line := ColorRect.new()
 	line.name = "DragInsertLine"
 	line.color = _ui.BORDER_FOCUS
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	line.z_index = _ui.Z_DRAG
-	line.size = Vector2(_ui.DRAG_LINE_W, _ui.CARD_H + _hand_arc_lift(_ui.hand_buttons.size()))
+	var n: int = _ui.hand_buttons.size()
+	line.size = Vector2(_ui.DRAG_LINE_W, _ui.CARD_H + _hand_arc_lift(n) + _hand_fan_overhang(n).y)
 	# 顶端对齐最高那张（正中）的牌顶：之后的 _update_drag_follow 只改 x / 槽位
 	line.position = Vector2(0.0, _hand_base_y())
 	_ui.hand_container.add_child(line)
@@ -635,8 +681,9 @@ func _update_drag_follow() -> void:
 	if is_instance_valid(_ui._drag_line):
 		var lx: float = _ui._slot_x(_ui._drag_slot)
 		_ui._drag_line.position = Vector2(lx - _ui.DRAG_LINE_W * 0.5, _ui._hand_base_y())
+		var n: int = _ui.hand_buttons.size()
 		_ui._drag_line.size = Vector2(_ui.DRAG_LINE_W,
-			_ui.CARD_H + _hand_arc_lift(_ui.hand_buttons.size()))
+			_ui.CARD_H + _hand_arc_lift(n) + _hand_fan_overhang(n).y)
 
 
 # 插入槽位：鼠标落在哪张牌中点的左侧就插在它前面，全在右侧则插到末尾
@@ -954,6 +1001,8 @@ func _apply_hover(btn: Button, hovered: bool) -> void:
 		_ui._tween_card_y(btn, base.y - _ui.HOVER_LIFT)
 		# 缩放同拍：1.06 让"正在看的那张"从整排里跳出来（pivot 居中，命中判定不受影响）
 		_ui._tween_card_scale(btn, _ui.HAND_HOVER_SCALE)
+		# 扇形（§3.9）：悬停那张「立正」到 0° —— 歪着看牌面 / 读价态都别扭，转正最舒服
+		_ui._tween_card_rot(btn, 0.0)
 		_ui._show_card_detail(btn)
 	else:
 		var idx: int = btn.get_meta("hand_idx", -1)
@@ -963,6 +1012,8 @@ func _apply_hover(btn: Button, hovered: bool) -> void:
 		var rest_lift: float = _ui._selected_lift() if idx in _ui.selected_indices else 0.0
 		_ui._tween_card_y(btn, base.y - rest_lift)
 		_ui._tween_card_scale(btn, _ui.HAND_SELECT_SCALE if idx in _ui.selected_indices else 1.0)
+		# 转回静止角度（布局写进 meta 的值，不用重算下标 —— 拖完之后 idx 可能已变）
+		_ui._tween_card_rot(btn, float(btn.get_meta("fan_deg", 0.0)))
 		_ui._restore_card_info()
 	# 悬停外观由本状态机驱动（引擎自带 hover 态是另一套判定，会独立闪）。
 	# normal/hover/pressed 三者始终指向同一个 StyleBox：引擎无论认为是否悬停，
@@ -1012,6 +1063,29 @@ func _tween_card_scale(btn: Button, target: float) -> void:
 func _kill_scale_tween(btn: Button) -> void:
 	if not is_instance_valid(btn): return
 	var tw = btn.get_meta("scale_tween", false)
+	if tw is Tween and tw.is_valid():
+		tw.kill()
+
+
+# -------- 手牌旋转补间（§3.9）：悬停 0° / 落下回扇形角度 --------
+# 与位移 / 缩放补间同一时长（HOVER_ANIM_MS），三个属性同拍收敛才不会「先转正再抬起来」。
+# pivot_offset 由 _layout_hand_cards 统一写成 size/2：不设就是绕左上角转，整张卡会甩出去。
+# meta 键独立（rot_tween）：重排时 _kill_* 逐个收，互不牵连。
+func _tween_card_rot(btn: Button, target_deg: float) -> void:
+	if not is_instance_valid(btn): return
+	_ui._kill_rot_tween(btn)
+	if absf(btn.rotation_degrees - target_deg) < 0.01:
+		btn.rotation_degrees = target_deg
+		return
+	var tw = _ui.create_tween()
+	tw.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(btn, "rotation_degrees", target_deg, _ui.HOVER_ANIM_MS / 1000.0)
+	btn.set_meta("rot_tween", tw)
+
+
+func _kill_rot_tween(btn: Button) -> void:
+	if not is_instance_valid(btn): return
+	var tw = btn.get_meta("rot_tween", false)
 	if tw is Tween and tw.is_valid():
 		tw.kill()
 

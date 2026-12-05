@@ -62,6 +62,7 @@ func _run():
 	await _test_case(scene, hc, 7, false)
 	await _test_case(scene, hc, 3, false)
 	_test_arc(scene, hc)
+	await _test_fan(scene, hc)
 
 	if fails == 0:
 		print("ALL HAND LAYOUT TESTS PASSED")
@@ -444,11 +445,12 @@ func _test_arc(scene, hc: Control) -> void:
 	_check(absf(y0 - y7) < 0.01 and absf(y1 - y6) < 0.01, "8 张：布局左右对称")
 	_check(y0 > arr[3].get_meta("base_pos").y + 1.0, "8 张：最外侧比正中低（肉眼可见的弧）")
 
-	# 4) 拖拽指示线要罩住整排：顶端 = 最高牌顶（正中），高度 = 牌高 + 下沉量
+	# 4) 拖拽指示线要罩住整排：顶端 = 最高牌顶（正中），高度 = 牌高 + 下沉量 + 扇形转出来的那一点
 	var line: ColorRect = scene.call("_make_drag_line")
-	var want_h: float = float(scene.CARD_H) + float(scene.call("_hand_arc_lift", 8))
+	var ov8: Vector2 = scene.call("_hand_fan_overhang", 8)
+	var want_h: float = float(scene.CARD_H) + float(scene.call("_hand_arc_lift", 8)) + ov8.y
 	_check(line != null and absf(line.size.y - want_h) < 0.01,
-		"拖拽指示线高度 = 牌高 + 弧形下沉量（%.0f）" % (line.size.y if line else -1.0))
+		"拖拽指示线高度 = 牌高 + 弧形下沉量 + 旋转外扩（%.1f）" % (line.size.y if line else -1.0))
 	_check(line != null and absf(line.position.y - float(scene.call("_hand_base_y"))) < 0.01,
 		"拖拽指示线从最高那张的牌顶起画")
 	var row_bottom: float = float(scene.call("_hand_base_y")) + want_h
@@ -457,6 +459,139 @@ func _test_arc(scene, hc: Control) -> void:
 	if line != null:
 		line.queue_free()
 	scene.hand_buttons = arr
+
+
+# ============================================================
+# ---------------- §3.9：手牌扇形（旋转） ----------------
+# ============================================================
+# 扇形的硬约束：
+#   ①角度左负右正、每张 DEG_PER_CARD、两端封顶 MAX_DEG、n ≤ 2 不转；
+#   ②旋转外包框必须仍在手牌带内（真机上越界就是「牌被裁掉一角」）；
+#   ③布局真值：rotation_degrees / pivot_offset / meta("fan_deg") 三者一致；
+#   ④悬停那张转正到 0°，落下再转回静止角度。
+func _test_fan(scene, hc: Control) -> void:
+	_check(bool(scene.HAND_FAN_ENABLED), "扇形已启用（HAND_FAN_ENABLED）")
+	var max_deg: float = float(scene.HAND_FAN_MAX_DEG)
+	var per: float = float(scene.HAND_FAN_DEG_PER_CARD)
+	_check(max_deg > 0.0 and per > 0.0 and per <= max_deg,
+		"每张 %.1f° ≤ 封顶 %.1f°（牌多时才压到封顶）" % [per, max_deg])
+
+	# 1) 纯函数：对称 / 单调 / 端点 = min(每张×半跨, 封顶) / 正中 0 / n ≤ 2 不转 / 越界夹取
+	var sym_ok := true
+	var mono_ok := true
+	var cap_ok := true
+	for n in [3, 4, 5, 7, 8, 12, 16]:
+		var degs: Array = []
+		for i in range(n):
+			degs.append(float(scene.call("_hand_fan_deg", i, n)))
+		var want_end: float = minf(max_deg, per * float(n - 1) * 0.5)
+		if absf(float(degs[0]) + want_end) > 0.01 or absf(float(degs[n - 1]) - want_end) > 0.01:
+			cap_ok = false
+			print("  · n=%d 端点 %.2f / %.2f 期望 ±%.2f" % [n, degs[0], degs[n - 1], want_end])
+		for i in range(n):
+			if absf(float(degs[i]) + float(degs[n - 1 - i])) > 0.01:
+				sym_ok = false
+			if i < n - 1 and float(degs[i]) > float(degs[i + 1]) + 0.01:
+				mono_ok = false
+	_check(sym_ok, "扇形：左右对称（deg(i) == −deg(n−1−i)）")
+	_check(mono_ok, "扇形：从左到右角度单调递增（是一把扇，不是各自乱转）")
+	_check(cap_ok, "扇形：端点 = ±min(每张×半跨, 封顶)（9 张起压到 %.0f°）" % max_deg)
+	var mid_ok := true
+	for n in [3, 5, 7]:
+		if absf(float(scene.call("_hand_fan_deg", (n - 1) / 2, n))) > 0.01:
+			mid_ok = false
+	_check(mid_ok, "扇形：奇数张正中那张不转（0°）")
+	var flat_ok := true
+	for n in [0, 1, 2]:
+		for i in range(n):
+			if absf(float(scene.call("_hand_fan_deg", i, n))) > 0.001:
+				flat_ok = false
+	_check(flat_ok, "扇形：n ≤ 2 不转（两张牌硬转只会像歪了）")
+	_check(absf(float(scene.call("_hand_fan_deg", -5, 9)) + max_deg) < 0.01
+		and absf(float(scene.call("_hand_fan_deg", 99, 9)) - max_deg) < 0.01,
+		"扇形：越界下标被夹到两端（不抛错）")
+
+	# 2) 外包框外扩量与角度自洽：95×118 转 8° → x 7.75 / y 6.04，且一起装进带底那 20px
+	var ov9: Vector2 = scene.call("_hand_fan_overhang", 9)
+	_check(absf(ov9.x - 7.75) < 0.1 and absf(ov9.y - 6.04) < 0.1,
+		"外包框外扩量 %.2f×%.2f ≈ 95×118 转 %.0f° 的解析值" % [ov9.x, ov9.y, max_deg])
+	var ov2: Vector2 = scene.call("_hand_fan_overhang", 2)
+	_check(ov2.length() < 0.001, "外包框外扩量：n ≤ 2 为 0（没有旋转就没有外扩）")
+	var slack: float = hc.size.y - float(scene.CARD_H) - float(scene.HOVER_LIFT)
+	var arc9: float = float(scene.call("_hand_arc_lift", 9))
+	_check(arc9 + ov9.y <= slack + 0.01,
+		"下沉 %.0f + 旋转外扩 %.1f ≤ 带底空档 %.0f（HAND_ARC_LIFT 收到 12 就是为了这条）"
+			% [arc9, ov9.y, slack])
+
+	# 3) 真实布局（9 张）：逐张核对角度 / pivot / meta，外包框不出带
+	for c in hc.get_children():
+		hc.remove_child(c)
+		c.queue_free()
+	scene.selected_indices = []
+	var arr: Array = []
+	for _i in range(9):
+		var btn := Button.new()
+		btn.size = Vector2(95, 118)
+		hc.add_child(btn)
+		arr.append(btn)
+	scene.hand_buttons = arr
+	scene.set("_hover_idx", -1)
+	scene.call("_layout_hand_cards")
+	var rot_ok := true
+	var pivot_ok := true
+	var meta_ok := true
+	var box_ok := true
+	for i in range(9):
+		var b: Button = arr[i]
+		var want: float = float(scene.call("_hand_fan_deg", i, 9))
+		if absf(b.rotation_degrees - want) > 0.01:
+			rot_ok = false
+			print("  · #%d rotation=%.2f 期望 %.2f" % [i, b.rotation_degrees, want])
+		if (b.pivot_offset - b.size * 0.5).length() > 0.01:
+			pivot_ok = false
+		if absf(float(b.get_meta("fan_deg", 999.0)) - want) > 0.01:
+			meta_ok = false
+		var p: Vector2 = b.get_meta("base_pos", Vector2.ZERO)
+		var r: float = deg_to_rad(absf(want))
+		var hw: float = (float(scene.CARD_W) * cos(r) + float(scene.CARD_H) * sin(r)) * 0.5
+		var hh: float = (float(scene.CARD_W) * sin(r) + float(scene.CARD_H) * cos(r)) * 0.5
+		var cx: float = p.x + float(scene.CARD_W) * 0.5
+		var cy: float = p.y + float(scene.CARD_H) * 0.5
+		if cy - hh < -0.01 or cy + hh > hc.size.y + 0.01:
+			box_ok = false
+			print("  · #%d 旋转外包框 y %.2f..%.2f 出带 0..%.0f" % [i, cy - hh, cy + hh, hc.size.y])
+		if cx - hw < -0.01 or cx + hw > hc.size.x + 0.01:
+			box_ok = false
+			print("  · #%d 旋转外包框 x %.2f..%.2f 出容器 0..%.0f" % [i, cx - hw, cx + hw, hc.size.x])
+	_check(rot_ok, "9 张：每张 rotation_degrees == _hand_fan_deg（正中 0、两端 ±%.0f°）" % max_deg)
+	_check(pivot_ok, "9 张：pivot_offset = 牌心（绕左上角转会甩出去）")
+	_check(meta_ok, "9 张：meta(\"fan_deg\") 与静止角度一致（落下时靠它转回去）")
+	_check(box_ok, "9 张：旋转外包框仍在手牌带 / 容器内（两端的角不会被裁掉）")
+
+	# 4) 重排时悬停中的那张保持「立正」：否则换牌 / 拆牌重建后它会突然歪回去
+	scene.set("_hover_idx", 0)
+	scene.call("_layout_hand_cards")
+	_check(absf(arr[0].rotation_degrees) < 0.01
+		and absf(arr[8].rotation_degrees - max_deg) < 0.01,
+		"重排：悬停那张仍 0°、其余保持扇形角度（实际 %.1f° / %.1f°）"
+			% [arr[0].rotation_degrees, arr[8].rotation_degrees])
+	scene.set("_hover_idx", -1)
+	scene.call("_layout_hand_cards")
+
+	# 5) 悬停：那张「立正」到 0°，落下再转回静止角度
+	var b0: Button = arr[0]
+	var want0: float = float(b0.get_meta("fan_deg", 0.0))
+	scene.call("_apply_hover", b0, true)
+	await create_timer(0.2).timeout
+	_check(absf(b0.rotation_degrees) < 0.5,
+		"悬停：最外侧那张转正到 0°（实际 %.2f°）" % b0.rotation_degrees)
+	scene.call("_apply_hover", b0, false)
+	await create_timer(0.2).timeout
+	_check(absf(b0.rotation_degrees - want0) < 0.5,
+		"落下：转回扇形角度 %.1f°（实际 %.2f°）" % [want0, b0.rotation_degrees])
+	scene.set("_hover_idx", -1)
+	scene.hand_buttons = arr
+
 
 
 # 让 pending 计时"瞬间到期"再判定：不依赖真实时间/定时器（headless 下 timer 按帧推进）
