@@ -75,29 +75,53 @@ func _build_table_decor() -> void:
 	_ui._layer(0).add_child(sub)
 	_ui.table_sub_label = sub
 
-	# 牌库堆：卡背 + 剩余张数（数字压在卡背上，和实体牌堆的观感一致）
+	# 牌库堆（§3.3）：三张错位的卡背叠成一摞 + 正下方「牌库 N」小标题。
+	# 为什么从「一张卡背 + 数字压在中间」改成三叠：单张卡的观感像一个按钮，
+	# 而牌库是有厚度的一摞；数字挪到卡背下面还能写成「牌库 12」——
+	# 44 宽的卡背压 16 号白字，四位数就撑破了。
 	var pile_rect: Rect2 = LAYOUT.deck_pile_rect()
 	var pile := Panel.new()
 	pile.name = "DeckPile"
 	pile.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pile.add_theme_stylebox_override("panel", _ui._make_panel_style("deck_pile"))
+	pile.add_theme_stylebox_override("panel", _ui._make_panel_style("deck_pile_stack"))
 	pile.tooltip_text = "牌库剩余张数"
 	pile.position = pile_rect.position - frame_rect.position
 	pile.size = pile_rect.size
 	frame.add_child(pile)
 	_ui.deck_pile = pile
 
+	# 三张卡背按「最后面 → 最前面」的顺序 add_child：后加的画在上面，错位才看得出是几层
+	for i in range(LAYOUT.TABLE_PILE_DEPTH):
+		var layer_rect: Rect2 = LAYOUT.deck_pile_layer_rect(i)
+		var back := Panel.new()
+		back.name = "DeckPileBack%d" % i
+		back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		back.add_theme_stylebox_override("panel", _ui._make_panel_style("deck_pile"))
+		# 后两张压暗一档：三张同色同亮会糊成一整块，看不出厚度
+		if i < LAYOUT.TABLE_PILE_DEPTH - 1:
+			back.modulate = Color(1, 1, 1, 0.82)
+		back.position = layer_rect.position - pile_rect.position
+		back.size = layer_rect.size
+		pile.add_child(back)
+
+	# 「牌库 N」小标题：牌堆正下方一行 10 号字，与弃牌 chip / 本行右侧同列（右沿 870）。
+	# 它是底板的子节点（和 chip 一样），不挂在牌堆里 —— 位置在牌堆外包框之外。
+	var pile_text_rect: Rect2 = LAYOUT.deck_pile_text_rect()
 	var cnt := Label.new()
 	cnt.name = "DeckPileLabel"
-	cnt.text = "—"
-	cnt.add_theme_font_size_override("font_size", 16)
-	cnt.add_theme_color_override("font_color", Color(1, 1, 1, 1))
+	cnt.text = "牌库 —"
+	cnt.add_theme_font_size_override("font_size", 10)
+	cnt.add_theme_color_override("font_color", _ui.TABLE_SUB_COLOR)
 	cnt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cnt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	cnt.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cnt.position = Vector2(0, 0)
-	cnt.size = pile_rect.size
-	pile.add_child(cnt)
+	cnt.position = pile_text_rect.position - frame_rect.position
+	cnt.size = pile_text_rect.size
+	frame.add_child(cnt)
+	# 尺寸必须在入树之后**再设一次**：Label 的最小高在字体解析出来之前是 23（默认 16 号字），
+	# set_size 会被它钳住，而 Control 只长不缩 —— 先入树让 10 号字的主题生效，再设一次才落得下 16。
+	cnt.position = pile_text_rect.position - frame_rect.position
+	cnt.size = pile_text_rect.size
 	_ui.deck_pile_label = cnt
 
 	# §3.2 弃牌计数 chip：牌库堆正下方一行，只写张数、不画牌面 ——
@@ -135,10 +159,12 @@ func _update_table_decor() -> void:
 	var db = _ui.game_manager.get_database() if _ui.game_manager != null else null
 	if db != null:
 		n = int(db.get_remaining_count())
-	_ui.deck_pile_label.text = str(n)
-	# 牌库抽空：卡背压暗一档 + 文案归零，避免「0 张还在抽」的错觉
+	_ui.deck_pile_label.text = "牌库 %d" % n
+	# 牌库抽空：整叠压暗一档 + 文案归零，避免「0 张还在抽」的错觉
 	if _ui.deck_pile != null and is_instance_valid(_ui.deck_pile):
 		_ui.deck_pile.modulate = Color(1, 1, 1, 1) if n > 0 else Color(1, 1, 1, 0.45)
+	if _ui.deck_pile_label != null and is_instance_valid(_ui.deck_pile_label):
+		_ui.deck_pile_label.modulate = Color(1, 1, 1, 1) if n > 0 else Color(1, 1, 1, 0.45)
 	# §3.2 弃牌 chip：0 张时压暗（开局整块白 chip 会跟牌库堆抢注意力）
 	if _ui.discard_chip_label != null and is_instance_valid(_ui.discard_chip_label):
 		var dc: int = int(_ui.game_manager.get_discard_count()) if _ui.game_manager != null else 0

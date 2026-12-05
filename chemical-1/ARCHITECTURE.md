@@ -1027,8 +1027,18 @@ M1 先把「桌」画了出来（中心一小块 548×136 的面板），M3 §1 
 | 内层虚线 + 网格 | `TableInner`（Control + `draw` 信号，挂 `TableFrame` 之内） | (30,82) 1092×370 | `Layout.table_inner()` / `Layout.table_grid_x()` |
 | 出牌槽 | `table_card_buttons`（72×90 Button） | (320,287) 494×90，按张数居中一行 | `Layout.table_slot_rects(n)` |
 | 副标题 | `TableSubLabel`（Label 10px，居中，省略号截断；§3.7 起牌型名排在首位） | (320,377) 494×23 | `Layout.table_sub_rect()` |
-| 牌库堆 | `DeckPile`（Panel）+ `DeckPileLabel`（16px 白字压卡背） | (826,302) 44×60 | `Layout.deck_pile_rect()` |
-| 弃牌 chip | `DiscardChip`（Panel，`_make_panel_style("discard_chip")`）+ `DiscardChipLabel` | (818,364) 52×20 | `Layout.table_chip_rect()` |
+| 牌库堆 | `DeckPile`（Panel，透明外包框 `deck_pile_stack`）+ `DeckPileBack0..2`（三张卡背，`deck_pile` 样式，后两张 modulate 0.82） | (820,296) 50×66（前牌 (826,302) 44×60） | `Layout.deck_pile_rect()` / `deck_pile_layer_rect(i)` |
+| 「牌库 N」 | `DeckPileLabel`（Label 10px 居中，与 chip 同列同宽） | (818,364) 52×16 | `Layout.deck_pile_text_rect()` |
+| 弃牌 chip | `DiscardChip`（Panel，`_make_panel_style("discard_chip")`）+ `DiscardChipLabel` | (818,382) 52×20 | `Layout.table_chip_rect()` |
+
+- **牌库堆是三叠（M3 §3.3）**：三张 44×60 卡背各往右下错 `TABLE_PILE_STEP = 3`，外包框
+  50×66 只往**左上**长 —— 前牌仍是 (826,302) 44×60，出牌槽右端 814 与前牌的 y 都没动
+  （`TABLE_PILE_GAP` 12 → 6 与 `TABLE_PILE_W` 44 → 50 相抵，`table_slot_area()` 宽度恒为 494）。
+  剩余张数从卡背上的 16 号白字改成堆下方的「牌库 150」（10 号，与 chip 同列同宽）——
+  44 宽的卡背放不下四位数。抽空时外包框与「牌库 N」一起压暗到 0.45；`table_content_rect()`
+  的底也因此从 400 放到 402，把 chip 那一行包进「中央内容」。
+  踩坑记录：`Control.size` 必须在 `add_child()` **之后**再设一次，否则会被默认字号的最小尺寸
+  53×23 撑住（与 §3.7 席位卡同一条）。
 
 - **18px 牌型大字已删除（M3 §3.7）**：`TableLabel` 节点、`GameUI.table_label` 字段、
   `TableArea._set_table_text()` / `_tween_table_label_reveal()`、`Layout.table_text_rect()`

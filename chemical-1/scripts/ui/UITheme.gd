@@ -25,7 +25,7 @@ func _init(ui) -> void:
 # -------- 视觉规范工厂：卡牌 / 面板 / 按钮 / toast 的唯一样式来源 --------
 # kind: card / card_selected / card_hover / card_hover_selected
 #       mini_card / mini_card_hover / button / tab_on / tab_off
-#       table_frame / deck_pile（§1 桌面底板 + 牌库堆）
+#       table_frame / deck_pile_stack / deck_pile（§1 桌面底板 + §3.3 牌库三叠）
 #       discard_chip（§3.2 弃牌计数 chip）
 #       seat_card / seat_card_active / seat_avatar / seat_avatar_active /
 #       seat_card_back / seat_active_dot（M3 §2 席位卡）
@@ -100,8 +100,13 @@ func _build_style(kind: String) -> StyleBoxFlat:
 			# 内层虚线框与周期表网格由 ui/TableInner.gd 画（不占 kind）。
 			_style_base(sb, Color(0.957, 0.973, 0.992, 0.97), Color(0.722, 0.776, 0.839, 1.0),
 				_ui.BORDER_W, 18, false)
+		"deck_pile_stack":
+			# §3.3：牌库「三叠」的外框 —— 三张卡背各画自己的 deck_pile 样式，
+			# 这一层只负责外包框定位、以及牌库抽空时把整叠一起压暗，所以底色 / 描边全透明。
+			_style_base(sb, Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 0, false)
 		"deck_pile":
-			# 牌库堆（卡背）：与按钮同色系但描边更亮，和「一张扣着的牌」对得上；剩余张数用白字压中间。
+			# 牌库堆（卡背）：与按钮同色系但描边更亮，和「一张扣着的牌」对得上。
+			# §3.3 起同一份样式被三张错位的卡背复用（后两张在 TableArea 里 modulate 压暗一档）。
 			_style_base(sb, Color(0.173, 0.243, 0.314, 1.0), Color(0.4, 0.55, 0.7, 1.0), _ui.BORDER_W_ACTIVE, _ui.CARD_RADIUS, true)
 		"discard_chip":
 			# 弃牌计数 chip（§3.2）：牌库堆正下方的一句统计，只写张数、不画牌面。

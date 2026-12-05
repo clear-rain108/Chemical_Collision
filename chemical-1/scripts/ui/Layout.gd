@@ -246,8 +246,11 @@ const TABLE_GRID_COLS := 8                    # 周期表网格：8 列 → 7 �
 #   出牌槽   287..377 —— 72×90 小卡，在其内水平居中（中心 567，与底板中心 576 差 9：
 #                        牌库堆在右端吃掉了对称，宁可偏 9px 也不压抽屉）；
 #   副标题   377..400 —— 10 号字（牌型名 · 谁打出 · 几张 · 化学式 / 标记），与出牌槽同一轴线；
-#   牌库堆   826..870 × 302..362 —— 右沿 870 = 操作列左 890 - 20，纵向对小卡行居中；
-#   弃牌 chip 818..870 × 364..384 —— 牌库堆正下方、右沿同 870。放右侧列而不是副标题行：
+#   牌库堆   820..870 × 296..362 —— 三张错位的卡背叠成一摞（§3.3）：前牌 826..870 × 302..362
+#                        与前排小卡行居中对齐，后两张各往左上错 3px；右沿 870 = 操作列左 890 - 20；
+#   「牌库 N」818..870 × 364..380 —— 牌堆正下方一行 10 号字（§3.3 从卡背上挪下来：
+#                        44 宽的卡背压 16 号白字，四位数就撑破了；挪下来还能与 chip 同列）；
+#   弃牌 chip 818..870 × 382..402 —— 「牌库 N」正下方、右沿同 870。放右侧列而不是副标题行：
 #                        7 张牌时槽位右沿正好到 814，chip 挤进行内会压到最后一张卡。
 # §3.7 起「桌面: 空」那行 18 号大字（TableLabel）整块删除：空桌本来没什么可说的，
 # 有牌时**牌型名并入副标题首位**。中央因此上移 26px（287..400），方向环跟着上移到
@@ -258,14 +261,22 @@ const TABLE_GRID_COLS := 8                    # 周期表网格：8 列 → 7 �
 const TABLE_CONTENT_LEFT := 320.0              # = LOG_LEFT + LOG_W + 8
 const TABLE_CONTENT_RIGHT := 870.0             # = ACTION_LEFT - 20
 const TABLE_CONTENT_TOP := 287.0               # = 教程文本底 284 + 3
-const TABLE_PILE_W := 44.0                    # 牌库堆（卡背 + 剩余张数，数字压在卡背上）
-const TABLE_PILE_H := 60.0
-const TABLE_PILE_GAP := 12.0                  # 牌库堆与出牌槽之间
+const TABLE_PILE_FACE_W := 44.0                # 牌库堆的**前牌**（整叠里最靠前的那张）
+const TABLE_PILE_FACE_H := 60.0
+const TABLE_PILE_STEP := 3.0                   # §3.3 三叠的错位量：看得出是一摞，又不占横向地方
+const TABLE_PILE_DEPTH := 3                    # 一叠三张（实体牌堆的观感；再多就糊成一团）
+const TABLE_PILE_W := TABLE_PILE_FACE_W + TABLE_PILE_STEP * (TABLE_PILE_DEPTH - 1)  # = 50（外包框）
+const TABLE_PILE_H := TABLE_PILE_FACE_H + TABLE_PILE_STEP * (TABLE_PILE_DEPTH - 1)  # = 66
+# 牌库堆外包框与出牌槽之间：44 + 12 = 50 + 6 —— 三叠只往后长，出牌槽可用区一个像素都不动
+const TABLE_PILE_GAP := 6.0
+const TABLE_PILE_TEXT_W := 52.0                # 「牌库 N」小标题（与弃牌 chip 同宽同列，三位数放得下）
+const TABLE_PILE_TEXT_H := 16.0
+const TABLE_PILE_TEXT_GAP := 2.0               # 牌堆外包框底 → 「牌库 N」顶
 const TABLE_SUB_H := 23.0                     # 副标题行（10 号字的真实最小高是 14，但初始被钳成 23 后不缩）
 const TABLE_SUB_GAP := 0.0                    # 小卡行与副标题之间不留缝
 const TABLE_CHIP_W := 52.0                    # 弃牌 chip（「弃牌 12」在 10 号字下约 34 宽）
 const TABLE_CHIP_H := 20.0
-const TABLE_CHIP_GAP := 2.0                   # 牌库堆底到 chip 顶
+const TABLE_CHIP_GAP := 2.0                   # 「牌库 N」底到 chip 顶（§3.3 前是牌堆底到 chip 顶）
 
 # ---- 桌面小卡（尺寸与 SidePanels._build_mini_card_button 的 custom_minimum_size 同源）----
 const MINI_W := 72.0
@@ -667,11 +678,11 @@ static func table_sub_rect() -> Rect2:
 	return Rect2(area.position.x, area.end.y + TABLE_SUB_GAP, area.size.x, TABLE_SUB_H)
 
 
-# 弃牌计数 chip：牌库堆正下方一行、右沿与内容行右端对齐。
+# 弃牌计数 chip：「牌库 N」正下方一行、右沿与内容行右端对齐。
 # 只显示张数、不画牌面 —— 它是「本局一共弃了几张」的统计，不是弃牌堆（§3.2 口径）。
 static func table_chip_rect() -> Rect2:
-	var pile := deck_pile_rect()
-	return Rect2(TABLE_CONTENT_RIGHT - TABLE_CHIP_W, pile.end.y + TABLE_CHIP_GAP,
+	var text := deck_pile_text_rect()
+	return Rect2(TABLE_CONTENT_RIGHT - TABLE_CHIP_W, text.end.y + TABLE_CHIP_GAP,
 		TABLE_CHIP_W, TABLE_CHIP_H)
 
 
@@ -689,22 +700,49 @@ static func table_slot_area() -> Rect2:
 		MINI_H)
 
 
-# 牌库堆：内容行右端，纵向与小卡行居中对齐
+# 牌库堆外包框（§3.3 三叠）：从最靠左上的那张的左上角，到前牌的右下角。
+# 前牌仍与前排小卡行居中对齐（y 与 §3.2 的单张完全相同），后两张只往**左上**长 ——
+# 这样「加厚」不会把手牌带 / chip / 副标题全往下推。
 static func deck_pile_rect() -> Rect2:
+	var grow: float = TABLE_PILE_STEP * float(TABLE_PILE_DEPTH - 1)
 	return Rect2(
 		TABLE_CONTENT_RIGHT - TABLE_PILE_W,
-		table_row_top() + (MINI_H - TABLE_PILE_H) * 0.5,
+		table_row_top() + (MINI_H - TABLE_PILE_FACE_H) * 0.5 - grow,
 		TABLE_PILE_W,
 		TABLE_PILE_H)
 
 
+# 三叠里的第 i 张（0 = 最底下那张，TABLE_PILE_DEPTH - 1 = 前牌）：
+# 每张都是 FACE_W × FACE_H，各往右下错 STEP；画的时候按 i 升序加子节点（后加的画在上面）。
+static func deck_pile_layer_rect(i: int) -> Rect2:
+	var k: int = clampi(i, 0, TABLE_PILE_DEPTH - 1)
+	return Rect2(
+		deck_pile_rect().position + Vector2(TABLE_PILE_STEP, TABLE_PILE_STEP) * float(k),
+		Vector2(TABLE_PILE_FACE_W, TABLE_PILE_FACE_H))
+
+
+# 前牌：整叠里最靠前（也最靠右下）的那张。数字原来压在这张上，§3.3 起挪到堆下面。
+static func deck_pile_face_rect() -> Rect2:
+	return deck_pile_layer_rect(TABLE_PILE_DEPTH - 1)
+
+
+# 「牌库 N」：牌库堆正下方一行 10 号字，与弃牌 chip 同列同宽（右沿同为 TABLE_CONTENT_RIGHT）
+static func deck_pile_text_rect() -> Rect2:
+	return Rect2(
+		TABLE_CONTENT_RIGHT - TABLE_PILE_TEXT_W,
+		deck_pile_rect().end.y + TABLE_PILE_TEXT_GAP,
+		TABLE_PILE_TEXT_W,
+		TABLE_PILE_TEXT_H)
+
+
 # 中央内容整块（§3.7：小卡行 + 副标题行，横向到牌库堆右沿）：
 # 教程第 2 步的高亮框用它 —— 不能再用整张底板，底板现在把席位卡和日志抽屉都包进去了，
-# 圈整块等于圈全屏。
+# 圈整块等于圈全屏。§3.3 起纵向也要把右侧的「牌库 N」/ 弃牌 chip 包进来（它们比副标题低 2px）。
 static func table_content_rect() -> Rect2:
 	var area := table_slot_area()
+	var bottom: float = maxf(table_sub_rect().end.y, table_chip_rect().end.y)
 	return Rect2(area.position.x, TABLE_CONTENT_TOP,
-		TABLE_CONTENT_RIGHT - area.position.x, table_sub_rect().end.y - TABLE_CONTENT_TOP)
+		TABLE_CONTENT_RIGHT - area.position.x, bottom - TABLE_CONTENT_TOP)
 
 
 static func tutorial_band() -> Rect2:
@@ -863,6 +901,20 @@ static func band_violations() -> Array:
 		out.append("弃牌 chip 底 %.0f 压到提示条顶 %.0f" % [chip.end.y, hint.position.y])
 	if chip.intersects(sub):
 		out.append("弃牌 chip %s 压到副标题 %s" % [str(chip), str(sub)])
+	# §3.3 牌库三叠 + 「牌库 N」：外包框必须包住前牌；小标题与 chip 同列、上下排开、都不压提示条
+	var pile_text := deck_pile_text_rect()
+	if not pile.encloses(deck_pile_face_rect()):
+		out.append("牌库堆外包框 %s 没包住前牌 %s" % [str(pile), str(deck_pile_face_rect())])
+	if not is_equal_approx(pile_text.end.x, chip.end.x):
+		out.append("「牌库 N」右 %.0f ≠ 弃牌 chip 右 %.0f（应同列）"
+			% [pile_text.end.x, chip.end.x])
+	if not table.encloses(pile_text):
+		out.append("「牌库 N」%s 出了桌面底板 %s" % [str(pile_text), str(table)])
+	if pile_text.end.y > chip.position.y:
+		out.append("「牌库 N」底 %.0f 压到弃牌 chip 顶 %.0f"
+			% [pile_text.end.y, chip.position.y])
+	if pile_text.end.y > hint.position.y:
+		out.append("「牌库 N」底 %.0f 压到提示条顶 %.0f" % [pile_text.end.y, hint.position.y])
 	# ---- 状态栏三行（§9）：都在状态栏里、左到右不交叠、不顶到工具按钮簇 ----
 	var turn := status_turn_rect()
 	var owner := status_owner_rect()

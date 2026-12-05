@@ -135,10 +135,13 @@ func _test_live_text() -> void:
 	_check(dir.text.contains("出牌方向"), "方向行含「出牌方向」（%s）" % dir.text)
 	_check(dir.text.contains("顺时针") if gm.get_direction_clockwise() else dir.text.contains("逆时针"),
 		"方向行与 game_manager 一致（%s）" % dir.text)
-	# 去重：三样旧信息不再出现在状态栏里
-	_check(not turn.text.contains("手牌") and not owner.text.contains("手牌"),
+	# 去重：三样旧信息不再出现在状态栏里（§3.3：牌库数字的唯一来源是牌堆下方的「牌库 N」）
+	_check(not turn.text.contains("手牌") and not owner.text.contains("手牌")
+			and not dir.text.contains("手牌"),
 		"状态栏不再重复「手牌 N/M」")
-	_check(not turn.text.contains("牌库"), "状态栏不再重复「牌库 N」（牌库堆卡背已写数字）")
+	_check(not turn.text.contains("牌库") and not owner.text.contains("牌库")
+			and not dir.text.contains("牌库"),
+		"状态栏不再重复「牌库 N」（牌堆下方已有「牌库 N」小标题）")
 	_check(not turn.text.contains("桌面"), "状态栏不再重复「桌面: …」（桌面大标题已有）")
 	# 手牌小标题接过张数
 	var hl: Label = scene.hand_label
@@ -150,7 +153,7 @@ func _test_live_text() -> void:
 			_check(hl.text.contains(str(int(view.get_hand_count()))),
 				"小标题张数 = 视角座位手牌数 %d（%s）"
 					% [int(view.get_hand_count()), hl.text])
-	# 牌库数字唯一来源 = 牌库堆卡背；抽牌后卡背变、状态栏不动
+	# 牌库数字唯一来源 = 牌堆下方的「牌库 N」；抽牌后它变、状态栏不动
 	var pile_label: Label = scene.deck_pile_label
 	var before_turn: String = turn.text
 	var db = gm.get_database()
@@ -159,8 +162,8 @@ func _test_live_text() -> void:
 		db.draw_cards(2)
 		scene.call("_update_table_decor")
 		scene.call("_update_status_bar")
-		_check(pile_label.text == str(n0 - 2),
-			"抽 2 张后牌库堆卡背数字 %s → %s" % [str(n0), pile_label.text])
+		_check(pile_label.text == "牌库 %d" % (n0 - 2),
+			"抽 2 张后「牌库 N」%s → %s" % ["牌库 %d" % n0, pile_label.text])
 		_check(turn.text == before_turn, "抽牌不影响状态栏文案（%s）" % turn.text)
 
 

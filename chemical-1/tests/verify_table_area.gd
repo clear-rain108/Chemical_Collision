@@ -212,11 +212,51 @@ func _test_inner_parts() -> void:
 		_check(not _inner_rect(pile).intersects(LayoutScript.table_slot_area()),
 			"牌库堆与出牌槽不相交")
 		_check(pile.mouse_filter == Control.MOUSE_FILTER_IGNORE, "牌库堆不吃点击")
+		# §3.3 三叠：三张卡背按 i 升序挂在牌堆下 —— 后加的画在上面，前牌就是最后一张
+		var backs: Array = []
+		for c in pile.get_children():
+			if String(c.name).begins_with("DeckPileBack"):
+				backs.append(c)
+		_check(backs.size() == LayoutScript.TABLE_PILE_DEPTH,
+			"牌库堆是 %d 叠（实际 %d 张卡背）"
+				% [LayoutScript.TABLE_PILE_DEPTH, backs.size()])
+		if backs.size() == LayoutScript.TABLE_PILE_DEPTH:
+			var layers_ok := true
+			var styles_ok := true
+			for i in range(backs.size()):
+				var b: Panel = backs[i]
+				var br := Rect2(frame.position + pile.position + b.position, b.size)
+				if br != LayoutScript.deck_pile_layer_rect(i):
+					layers_ok = false
+				if not (b.get_theme_stylebox("panel") is StyleBoxFlat):
+					styles_ok = false
+			_check(layers_ok, "三张卡背逐张落在 Layout.deck_pile_layer_rect(i)")
+			_check(styles_ok, "三张卡背都是 StyleBoxFlat（同一份卡背观感）")
+			var front: Panel = backs[backs.size() - 1]
+			_check(Rect2(frame.position + pile.position + front.position, front.size)
+					== LayoutScript.deck_pile_face_rect(),
+				"前牌 = Layout.deck_pile_face_rect() %s" % str(LayoutScript.deck_pile_face_rect()))
+			# 后两张压暗一档 → 才看得出是「一摞」，不是一张厚边框
+			_check(backs[0].modulate.a < front.modulate.a - 0.01,
+				"后两张压暗一档（%.2f < 前牌 %.2f）"
+					% [backs[0].modulate.a, front.modulate.a])
 	var cnt: Label = scene.deck_pile_label
-	_check(cnt != null and is_instance_valid(cnt), "牌库剩余张数 DeckPileLabel 已建")
-	if cnt != null and is_instance_valid(cnt) and pile != null:
-		_check(cnt.get_parent() == pile, "剩余张数是卡背的子节点（位置随卡背）")
-	_check(cnt.size == pile.size, "剩余张数铺满卡背（%s）" % str(cnt.size))
+	_check(cnt != null and is_instance_valid(cnt), "「牌库 N」小标题 DeckPileLabel 已建（§3.3）")
+	if cnt != null and is_instance_valid(cnt):
+		_check(cnt.get_parent() == frame, "「牌库 N」是牌桌框的子节点（与弃牌 chip 同层）")
+		_check(_inner_rect(cnt) == LayoutScript.deck_pile_text_rect(),
+			"「牌库 N」落在 Layout.deck_pile_text_rect() %s（实际 %s）"
+				% [str(LayoutScript.deck_pile_text_rect()), str(_inner_rect(cnt))])
+		_check(cnt.get_theme_font_size("font_size") == 10,
+			"「牌库 N」10 号字（实际 %d）" % cnt.get_theme_font_size("font_size"))
+		_check(not _inner_rect(cnt).intersects(LayoutScript.deck_pile_rect()),
+			"「牌库 N」不叠牌堆（它在外包框之外）")
+		if chip != null and is_instance_valid(chip):
+			_check(absf(_inner_rect(cnt).end.x - _inner_rect(chip).end.x) < 0.01,
+				"「牌库 N」与弃牌 chip 右沿对齐（%.0f / %.0f）"
+					% [_inner_rect(cnt).end.x, _inner_rect(chip).end.x])
+			_check(not _inner_rect(cnt).intersects(_inner_rect(chip)),
+				"「牌库 N」不叠弃牌 chip")
 	# 内层虚线框（§1）：底板的子节点，坐标相对底板，比板小一圈；不吃点击
 	var inner_node: Control = frame.get_node_or_null("TableInner")
 	_check(inner_node != null, "内层虚线框 TableInner 已建")
@@ -345,8 +385,8 @@ func _test_deck_pile() -> void:
 	if db == null:
 		return
 	scene.call("_update_table_decor")
-	_check(cnt.text == str(db.get_remaining_count()),
-		"牌库堆数字 = db.get_remaining_count()（%s vs %d）"
+	_check(cnt.text == "牌库 %d" % db.get_remaining_count(),
+		"「牌库 N」= db.get_remaining_count()（%s vs %d）"
 			% [cnt.text, db.get_remaining_count()])
 	_check(scene.deck_pile.modulate.a > 0.99, "牌库还有牌 → 卡背不透明")
 
@@ -355,15 +395,17 @@ func _test_deck_pile() -> void:
 	var drawn: Array = db.draw_cards(3)
 	_check(drawn.size() == 3, "从牌库抽 3 张（实际 %d）" % drawn.size())
 	scene.call("_update_table_decor")
-	_check(cnt.text == str(before - drawn.size()),
-		"抽牌后牌库堆数字跟着变（%s，期望 %d）" % [cnt.text, before - drawn.size()])
+	_check(cnt.text == "牌库 %d" % (before - drawn.size()),
+		"抽牌后「牌库 N」跟着变（%s，期望 %d）" % [cnt.text, before - drawn.size()])
 
-	# 抽空 → 数字 0 + 卡背压暗
+	# 抽空 → 0 + 整叠压暗
 	db.draw_cards(db.get_remaining_count())
 	scene.call("_update_table_decor")
-	_check(cnt.text == "0", "牌库抽空后显示 0（实际 %s）" % cnt.text)
+	_check(cnt.text == "牌库 0", "牌库抽空后显示「牌库 0」（实际 %s）" % cnt.text)
 	_check(absf(scene.deck_pile.modulate.a - 0.45) < 0.01,
-		"牌库抽空后卡背压暗到 0.45（实际 %.2f）" % scene.deck_pile.modulate.a)
+		"牌库抽空后整叠压暗到 0.45（实际 %.2f）" % scene.deck_pile.modulate.a)
+	_check(absf(cnt.modulate.a - 0.45) < 0.01,
+		"牌库抽空后「牌库 N」一起压暗（实际 %.2f）" % cnt.modulate.a)
 
 
 # ---------------- 8. 中央面板（§3.7）：副标题 / 弃牌 chip ----------------

@@ -200,6 +200,19 @@ func _test_scene_nodes() -> void:
 			_check(Rect2(origin + pile.position, pile.size) == LayoutScript.deck_pile_rect(),
 				"DeckPile = Layout.deck_pile_rect() %s（实际 %s）"
 					% [str(LayoutScript.deck_pile_rect()), str(Rect2(origin + pile.position, pile.size))])
+			# §3.3 三叠：外包框必须包住前牌（前牌 y 与 §3.2 的单张逐像素相同 —— 只往后长）
+			_check(LayoutScript.deck_pile_rect().encloses(LayoutScript.deck_pile_face_rect()),
+				"牌库堆外包框 %s 包住前牌 %s"
+					% [str(LayoutScript.deck_pile_rect()), str(LayoutScript.deck_pile_face_rect())])
+			# §3.3「牌库 N」小标题：牌堆下方一行，与弃牌 chip 同层（都是底板的子节点）
+			var pile_cnt: Control = scene.deck_pile_label
+			_check(pile_cnt != null and is_instance_valid(pile_cnt),
+				"DeckPileLabel 已建（§3.3「牌库 N」小标题）")
+			if pile_cnt != null and is_instance_valid(pile_cnt):
+				_check(Rect2(origin + pile_cnt.position, pile_cnt.size) == LayoutScript.deck_pile_text_rect(),
+					"DeckPileLabel = Layout.deck_pile_text_rect() %s（实际 %s）"
+						% [str(LayoutScript.deck_pile_text_rect()),
+							str(Rect2(origin + pile_cnt.position, pile_cnt.size))])
 		# 内层虚线框（§1）：底板内缩 14，坐标相对底板
 		var inner: Control = frame.get_node_or_null("TableInner")
 		_check(inner != null, "内层虚线框 TableInner 已建（底板的子节点）")
