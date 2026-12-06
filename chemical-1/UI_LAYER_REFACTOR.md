@@ -181,9 +181,9 @@ func update_buttons() -> void:
   （比目标 ≈5600 高 500：75 个转发方法 × 3 行 ≈ 225 行 + 原注释按铁律保留在 root）
 - 与本文档原计划的**三处偏差**（都偏保守，行为未变）：
   1. 模块字段名统一 `ui_*` 前缀（`ui_hand`），不叫 `hand_view` —— 与 Slice 1 的
-     `ui_theme` / `ui_touch` / `ui_toast` / `ui_router` 保持一致
+	 `ui_theme` / `ui_touch` / `ui_toast` / `ui_router` 保持一致
   2. `_process` **没有**改成 `hand_view.process(delta)`：它仍留在 root（唯一引擎钩子），
-     内部调用的 `_update_hand_drag()` / `_update_hand_hover()` 现在是转发方法，顺序一字未动（R5）
+	 内部调用的 `_update_hand_drag()` / `_update_hand_hover()` 现在是转发方法，顺序一字未动（R5）
   3. `_on_auto_play`（「直接出牌 ⚡」）留在 root：它走 `game_manager` 出牌链路，归 Slice 3 的 GameFlow
 - 验证：**47/47 全绿**，重点 `hand_layout`(225) / `hand_view`(60) / `hand_runtime`(17) /
   `hand_reorder`(54) / `motion`(91) / `touch_ui`(65) / `valence_chip`(19) / `mixed_valence_ui`(9)；
@@ -345,19 +345,19 @@ func update_buttons() -> void:
   - `_ap_apply_plan(plan)`：逐项比对现有子节点，**同文案 + 同回调**时只就地翻 `disabled`
   - 三个「清空」分支统一走 `_ap_clear()`；联机等待文案用 `_ap_single_label_is()` 去重
   - 回调比对用 `_ap_btn_bound_to()`（在 `btn.pressed.get_connections()` 里找同 Callable）——
-    文案相同但动作变了（行动者换了、`跳过` ↔ `弃牌跳过(上限)`）必须重建，
-    否则点下去执行的是上一批的动作
+	文案相同但动作变了（行动者换了、`跳过` ↔ `弃牌跳过(上限)`）必须重建，
+	否则点下去执行的是上一批的动作
 - ✅ `ui/TableArea.gd`：`_update_table_label()` 只在「牌变了 / 牌型变了」时重建小卡
   - 内容签名 `_ui._table_sig` = `牌型 + 每张 (symbol, uid)`（用 **uid** 而不是下标：
-    化合物会按化学式重排，下标对不上）
+	化合物会按化学式重排，下标对不上）
   - 签名相同 → `_reuse_mini_cards(n)` 只重摆槽位（“桌面: …”换行后高度会变，不能整段跳过）
-    → **不销毁 / 不重建 / 不重播入场动画**
+	→ **不销毁 / 不重建 / 不重播入场动画**
   - 清空统一走 `_clear_mini_cards()`（`queue_free` + `table_card_buttons.clear()`）
 - ✅ `tests/verify_ui_perf.gd`：28 → **50 条断言**（新增 22 条）
   - 操作面板：同一局面重复刷新 / 选中 / 取消选中，子节点 id 全同、按钮实例全同、`disabled` 就地翻；
-    换步骤（0 ↔ 1）必须重建（反向断言，防「复用」被写成「永远不刷」）
+	换步骤（0 ↔ 1）必须重建（反向断言，防「复用」被写成「永远不刷」）
   - 桌面小卡：同批牌重复刷新 id 全同 + 实例全同 + **`mini_in_tween` 仍是原来那个 Tween**
-    （证明没重播动画）+ 槽位仍摆正；换一批牌 / 清桌必须重建 / 清空
+	（证明没重播动画）+ 槽位仍摆正；换一批牌 / 清桌必须重建 / 清空
 - 结果：root **2048 行（不变）**，`ui/TableArea.gd` 287 → **314 行**，
   `ui/ActionPanel.gd` 424 → **513 行**，`tests/verify_ui_perf.gd` → 293 行
 - 验证：**48/48 全绿**，重点 `ui_perf`(50 新增 22) / `action_panel_fit`(76) / `ui_online`(101) /
@@ -472,6 +472,14 @@ PASS  verify_hand_layout               (128 checks)
 FAIL  verify_motion                    exit=1 FAIL: 飞行中牌应在半路
 RESULT: 46/47 PASSED
 ```
+
+> **0 checks 也判红**（2026-12-06 补）：只有 `assert` + `print` 的老脚本在 `--headless -s` 下
+> `assert` 是空操作、`quit(0)` 永远绿，于是 `verify_tutorial` / `verify_ai_discard` 两个
+> 「一条断言都没跑」的空壳被长期记成 PASS。现在 `checks == 0` 直接判
+> `FAIL (0 checks，空壳套件)`；两张空壳已按 `_check` / `_run` / `RESULT` 风格补实
+> （39 / 18 checks，与 `verify_game_mode` / `verify_halogen` / `verify_element_limit` /
+> `verify_tutorial_layout` 重合的 5 条已去重并在文件头注明归属）。
+> 负向复检：造一个只有 `assert(true)` 的探针套件，跑器立刻红。
 
 ### 5.3 门面守卫：`tests/verify_ui_facade.gd`
 
@@ -631,26 +639,26 @@ environment/defaults/default_clear_color=Color(0.902, 0.941, 0.98, 1)
 - 2026-11-17 **Slice 1 完成**：新增 `scripts/ui/{UITheme,TouchMetrics,Toast,PageRouter}.gd`（604 行），
   root 7651 → 7357 行，47/47 全绿。三条必须记住的实现细节（都是本轮踩出来的）：
   1. **模块字段 `var _ui = null` 不能写类型**。GDScript 对静态类型做成员解析：写成 `_ui: Control` 时，
-     `_ui.CARD_W` 会在**编译期**报「Control 无成员 CARD_W」（常量和私有方法都不是静态类型上的成员），
-     只有动态类型（Variant）才能同时读到 root 的 const 与私有方法。
+	 `_ui.CARD_W` 会在**编译期**报「Control 无成员 CARD_W」（常量和私有方法都不是静态类型上的成员），
+	 只有动态类型（Variant）才能同时读到 root 的 const 与私有方法。
   2. **`:=` 无法从动态类型推断**：`var timer := _ui.get_tree().create_timer(...)` 直接编译失败
-     （`Cannot infer the type of "timer"`），必须 `var timer: SceneTreeTimer = ...`。
-     同理 `_touch_fs(base, bonus = TOUCH_FS_BONUS)` 的默认值是编译期常量、不能跨脚本取 →
-     模块里改成必填两参，root 转发方法保留原默认值，调用点零改动。
+	 （`Cannot infer the type of "timer"`），必须 `var timer: SceneTreeTimer = ...`。
+	 同理 `_touch_fs(base, bonus = TOUCH_FS_BONUS)` 的默认值是编译期常量、不能跨脚本取 →
+	 模块里改成必填两参，root 转发方法保留原默认值，调用点零改动。
   3. **常量下沉推迟到 Slice 5**：`verify_hand_view:54`、`verify_motion:63/255/256/275` 直读
-     `scene.CARD_W` / `scene.CARD_H` / `scene.PAGE_BG_COLOR`。本轮让这些命中继续留在 root，
-     避免 40+ 处引用一次性改动；真正下沉时用 `const CARD_W := HandViewScript.CARD_W` 别名（铁律 3）。
+	 `scene.CARD_W` / `scene.CARD_H` / `scene.PAGE_BG_COLOR`。本轮让这些命中继续留在 root，
+	 避免 40+ 处引用一次性改动；真正下沉时用 `const CARD_W := HandViewScript.CARD_W` 别名（铁律 3）。
 - 2026-11-17 **Slice 2a 完成**：新增 `scripts/ui/CardMotion.gd`（200 行 / 10 方法）与
   `scripts/ui/HandView.gd`（1329 行 / 65 方法），root 7357 → **6098 行**，47/47 全绿、
   `--quit-after 60` 冒烟 0 ERROR / 0 WARNING。同时新增搬运工具 `tools/move_funcs.gd`（§5.4）。
   本轮踩出的两条新坑（都自带编译器保护，不会静默出错）：
   4. **引擎自带实例方法不会被自动加前缀**。`create_tween()` / `get_tree()` /
-     `get_global_mouse_position()` 不是 root 的自定义符号，工具只认 root 符号表 →
-     原样落进模块就变成 RefCounted 上不存在的调用。用 `--also=` 显式登记；
-     `--check-only` 会当场点名（`Function "create_tween()" not found in base "RefCounted"`）。
+	 `get_global_mouse_position()` 不是 root 的自定义符号，工具只认 root 符号表 →
+	 原样落进模块就变成 RefCounted 上不存在的调用。用 `--also=` 显式登记；
+	 `--check-only` 会当场点名（`Function "create_tween()" not found in base "RefCounted"`）。
   5. **跨模块调用一律绕回 root 转发器，默认值由转发器补齐**。`_ui._make_drag_ghost(src)` 命中 root 的
-     同名转发，转发器再按 `alpha = DRAG_GHOST_ALPHA` 补默认值 → 模块签名可以没有默认值，
-     而全项目调用点一个字都不用改。前提仍是「转发方法名 = 原方法名」这条铁律。
+	 同名转发，转发器再按 `alpha = DRAG_GHOST_ALPHA` 补默认值 → 模块签名可以没有默认值，
+	 而全项目调用点一个字都不用改。前提仍是「转发方法名 = 原方法名」这条铁律。
   另：`_process` 保持 root 原样（唯一引擎钩子），只把它调用的 `_update_hand_drag()` /
   `_update_hand_hover()` 换成转发方法 —— R5 的「顺序变化」风险因此为 0。
 - 2026-11-17 **Slice 2b 完成**（本轮唯一改行为的一片）：选中 / 取消只刷这一张、
@@ -658,36 +666,36 @@ environment/defaults/default_clear_color=Color(0.902, 0.941, 0.98, 1)
   新增 `tests/verify_ui_perf.gd`（28 条断言），root 6098 → **6107 行**，48/48 全绿。
   踩出的三条新坑（都是「省掉重建」之后才暴露的隐性依赖，静态检查抓不到，只有测试会红）：
   6. **复用节点 = 要接手重建原本做的所有收尾**。旧重建路径其实顺手干了五件事，漏一个就出真 bug：
-     `deal_in_tween.kill()`（否则入场补间会在之后 300ms 继续改 position，把悬停抬起顶掉 ——
-     实测「按住抬到 20」被拉回 18）、`_hover_idx = -1` + 重新判定（否则状态机以为牌还抬着，
-     `_set_hover_index` 直接早退、牌再也不浮起来）、`_update_ai_schedule()`（否则 AI 回合手牌没变 →
-     不重建 → AI 永远不动）、`_animate_new_hand_cards()`（`_hand_seen_cards` 被清过时要补播发牌入场）、
-     触屏档字号补刷（`CardNumber` / `CardGroup` / `CardMass` 只在构建时写过 → 切触屏后仍是桌面小字）。
+	 `deal_in_tween.kill()`（否则入场补间会在之后 300ms 继续改 position，把悬停抬起顶掉 ——
+	 实测「按住抬到 20」被拉回 18）、`_hover_idx = -1` + 重新判定（否则状态机以为牌还抬着，
+	 `_set_hover_index` 直接早退、牌再也不浮起来）、`_update_ai_schedule()`（否则 AI 回合手牌没变 →
+	 不重建 → AI 永远不动）、`_animate_new_hand_cards()`（`_hand_seen_cards` 被清过时要补播发牌入场）、
+	 触屏档字号补刷（`CardNumber` / `CardGroup` / `CardMass` 只在构建时写过 → 切触屏后仍是桌面小字）。
   7. **纯「签名早退」不成立**：测试会直接改 `selected_indices` 再调 `_update_hand_buttons()`，
-     要求「调一次就与数据对齐」（整排重新落位、缩放回 1.0）。纯早退跳过落位 → 缩放卡在 1.04 →
-     `verify_motion` 红。结论：**复用节点但照常落位**，而不是整函数早退。
+	 要求「调一次就与数据对齐」（整排重新落位、缩放回 1.0）。纯早退跳过落位 → 缩放卡在 1.04 →
+	 `verify_motion` 红。结论：**复用节点但照常落位**，而不是整函数早退。
   8. **样式缓存不能无脑共享实例**：现有 21 处调用点里有一半是「取工厂样式 → 就地改 `bg_color`」，
-     共享后一处改色会污染全项目同款控件（`verify_hand_layout` 断言工厂颜色会立刻红）。
-     正确形态是两个入口共用同一个 `_build_style()`：`_make_panel_style` = 一次性实例，
-     `_panel_style_template` = 共享只读模板（只有「挂上去不改属性」的高频点能用）。
+	 共享后一处改色会污染全项目同款控件（`verify_hand_layout` 断言工厂颜色会立刻红）。
+	 正确形态是两个入口共用同一个 `_build_style()`：`_make_panel_style` = 一次性实例，
+	 `_panel_style_template` = 共享只读模板（只有「挂上去不改属性」的高频点能用）。
 
 - 2026-11-18 **Slice 3 完成**：新增 `scripts/ui/{ToolRow,TableArea,SidePanels,ActionPanel}.gd` +
   `scripts/game/{HintFlow,GameFlow}.gd`（合计 1767 行 / 67 个方法），root 6107 → **4727 行**，
   48/48 全绿、`--quit-after 60` 冒烟 0 ERROR / 0 WARNING。工具侧加了 `--slice=` / `--append=1`
   与 `tools/unprefix_siblings.gd`。踩出的三条新坑：
   9. **工具会把「同模块兄弟方法」也加 `_ui.` 前缀**。那条路径是「模块 → root 转发 → 模块」：
-     多一跳，且一旦那批转发方法还没生成就是无限递归。`unprefix_siblings.gd` 按本文件的
-     `func` 名单批量还原（实测 ActionPanel 32 行 / GameFlow 18 行），**但跳过 `.connect(` 行** ——
-     信号仍要指向 root，保持 §4.1 的既有语义。
+	 多一跳，且一旦那批转发方法还没生成就是无限递归。`unprefix_siblings.gd` 按本文件的
+	 `func` 名单批量还原（实测 ActionPanel 32 行 / GameFlow 18 行），**但跳过 `.connect(` 行** ——
+	 信号仍要指向 root，保持 §4.1 的既有语义。
   10. **模块里的语法错误会以「root 编译失败」的形态报出来**。本轮 `_ui._table_sig` 被误改回
-     `_table_sig`（模块里没有这个字段），日志是
-     `Parse Error: Identifier "_table_sig" not declared` + `Compile Error: Failed to compile depended scripts`
-     → 4 套测试同时红，看着像重构整体崩了。定位口诀：**先 `--check-only` 新模块**，
-     报错行号在模块里就以模块为准，root 只是被 dependent 失败连坐。
+	 `_table_sig`（模块里没有这个字段），日志是
+	 `Parse Error: Identifier "_table_sig" not declared` + `Compile Error: Failed to compile depended scripts`
+	 → 4 套测试同时红，看着像重构整体崩了。定位口诀：**先 `--check-only` 新模块**，
+	 报错行号在模块里就以模块为准，root 只是被 dependent 失败连坐。
   11. **行区间不能包住独立的 `var` 声明**。`_update_table_label` 上方有一行
-     `var table_card_buttons: Array = []`，工具不搬 `var` —— 把它包进区间就等于
-     「root 删掉 + 模块多一份」，直接违反铁律 1（状态只留 root）。做法是把区间在字段处
-     断开（`3301-3415` 与 `3417-3451` 两段），让字段原样留在 root。
+	 `var table_card_buttons: Array = []`，工具不搬 `var` —— 把它包进区间就等于
+	 「root 删掉 + 模块多一份」，直接违反铁律 1（状态只留 root）。做法是把区间在字段处
+	 断开（`3301-3415` 与 `3417-3451` 两段），让字段原样留在 root。
   另：`_show_end_page` / `_ensure_end_button_connected` 故意**没有**跟 GameFlow 一起搬，
   等 Slice 4 的 `pages/EndPage.gd` 一次性收走，避免同一段代码改两次。
 
@@ -697,49 +705,49 @@ environment/defaults/default_clear_color=Color(0.902, 0.941, 0.98, 1)
   48/48 全绿、每片 `--quit-after 60` 冒烟 0 ERROR / 0 WARNING。拆成七笔（4/5a~4/5g），
   每笔都跑完全量才提交。这一片把 `move_funcs` 的边界条件全踩了一遍：
   12. **多行签名必须先合并成单行**。工具只认「`func name(...)` 全在一行」的签名，否则
-      直接中止（`第 1179 行签名跨行或不合法`），且**此时 root 还未改动**（安全）。本轮遇到 5 处：
-      按钮三件套（4a）/ `_supp_rule_card`（4c）/ `_room_label`、`_room_start_block_reason`（4h）。
-      合并是纯格式改动，先 commit 进同一片即可，不单独提。
+	  直接中止（`第 1179 行签名跨行或不合法`），且**此时 root 还未改动**（安全）。本轮遇到 5 处：
+	  按钮三件套（4a）/ `_supp_rule_card`（4c）/ `_room_label`、`_room_start_block_reason`（4h）。
+	  合并是纯格式改动，先 commit 进同一片即可，不单独提。
   13. **区间里夹着的文件级 `var` 会被整段复制进模块**（比坑 11 更狠：坑 11 是「不搬 var」，
-      这里是「连 var 一起搬」——取决于 var 是否在区间内）。4f 的
-      `var level0_rule_tip_label` / `level0_rule_tip_bg` 正好夹在
-      `_level0_start_phase3` 与 `_level0_create_rule_tips` 之间，于是成了模块私有字段，
-      而 `ActionPanel._right_panel_hl_rect`、`PageRouter`、root 都还在读 root 上的同名字段。
-      症状：运行期刷 `Invalid access to property 'level0_rule_tip_bg' on base Control (GameUI.gd)`，
-      `verify_tutorial_layout` 直接卡死（await 链断在报错处，不是断言失败，所以看起来像「卡住」）。
-      判据：**选区间前先把 `var `/`const `/`enum ` 的行号列出来**（`findstr /n /b /g:pat.txt`），
-      区间跨过它们就断开；本片 4b 的 `START_INTRO_ORDER`、4a 之后的 `HELP_*` / `END_*` /
-      `TUT_CARD_*` / `ROOM_*` 都是这样保住的。
+	  这里是「连 var 一起搬」——取决于 var 是否在区间内）。4f 的
+	  `var level0_rule_tip_label` / `level0_rule_tip_bg` 正好夹在
+	  `_level0_start_phase3` 与 `_level0_create_rule_tips` 之间，于是成了模块私有字段，
+	  而 `ActionPanel._right_panel_hl_rect`、`PageRouter`、root 都还在读 root 上的同名字段。
+	  症状：运行期刷 `Invalid access to property 'level0_rule_tip_bg' on base Control (GameUI.gd)`，
+	  `verify_tutorial_layout` 直接卡死（await 链断在报错处，不是断言失败，所以看起来像「卡住」）。
+	  判据：**选区间前先把 `var `/`const `/`enum ` 的行号列出来**（`findstr /n /b /g:pat.txt`），
+	  区间跨过它们就断开；本片 4b 的 `START_INTRO_ORDER`、4a 之后的 `HELP_*` / `END_*` /
+	  `TUT_CARD_*` / `ROOM_*` 都是这样保住的。
   14. **枚举基名不会被加前缀**。`RoomMode.IDLE` 在模块里报
-      `Identifier "RoomMode" not declared`（工具只处理字段 / 常量 / 方法名）。
-      改成 `_ui.RoomMode.IDLE`（运行期经实例取枚举字典，再取成员）—— 4g/4h 共 7 处。
+	  `Identifier "RoomMode" not declared`（工具只处理字段 / 常量 / 方法名）。
+	  改成 `_ui.RoomMode.IDLE`（运行期经实例取枚举字典，再取成员）—— 4g/4h 共 7 处。
   15. **模块签名会剥掉默认值，模块内互调就「实参太少」**。`_make_help_mini_card(card, show_valence = false)`
-      搬进模块后签名变成无默认值，而 `_fill_help_cards` 只传 1 个实参 → `Too few arguments`。
-      修法：把默认值补回**模块签名**（root 转发的默认值另有，两者互不影响）。
-      `_level0_make_tip_box(text, duration = 2.5)` / `_start_flash_rule_hint(text, col)` 同族。
+	  搬进模块后签名变成无默认值，而 `_fill_help_cards` 只传 1 个实参 → `Too few arguments`。
+	  修法：把默认值补回**模块签名**（root 转发的默认值另有，两者互不影响）。
+	  `_level0_make_tip_box(text, duration = 2.5)` / `_start_flash_rule_hint(text, col)` 同族。
   16. **目标目录必须先建好**。`move_funcs` 先改 root、后写模块；写模块时若目录不存在，
-      它只打一行 `写不了文件` 然后退出，**root 已经被改写**（函数已删、转发已生成、`ui_xxx`
-      字段还不存在）。本轮 `scripts/tutorial/` 就踩了这一个：`git checkout -- scripts/GameUI.gd`
-      回到上一笔 commit 后 `mkdir` 再重跑即可（工具的失败是幂等的，不会半写模块）。
-      教训：**`--to=` 换成新目录时，先 `mkdir`**。
+	  它只打一行 `写不了文件` 然后退出，**root 已经被改写**（函数已删、转发已生成、`ui_xxx`
+	  字段还不存在）。本轮 `scripts/tutorial/` 就踩了这一个：`git checkout -- scripts/GameUI.gd`
+	  回到上一笔 commit 后 `mkdir` 再重跑即可（工具的失败是幂等的，不会半写模块）。
+	  教训：**`--to=` 换成新目录时，先 `mkdir`**。
   17. **`RefCounted` 里没有 Node / SceneTree 方法**，工具只加 `_ui.` 前缀，不会帮你改调用形状：
-      `add_child(page)`（HelpPage：页面一直挂在 GameUI 根下，不是层容器）→ `_ui.add_child(page)`；
-      `get_node_or_null("TutorialPage")`（EndPage / TutorialPage / OnlineUI 共 5 处）→
-      `_ui.get_node_or_null(...)`；`get_tree().create_timer(...)`（Level0Overlay）→
-      `_ui.get_tree().create_timer(...)`。这类错误 `--check-only` 一报一个准，成本很低。
+	  `add_child(page)`（HelpPage：页面一直挂在 GameUI 根下，不是层容器）→ `_ui.add_child(page)`；
+	  `get_node_or_null("TutorialPage")`（EndPage / TutorialPage / OnlineUI 共 5 处）→
+	  `_ui.get_node_or_null(...)`；`get_tree().create_timer(...)`（Level0Overlay）→
+	  `_ui.get_tree().create_timer(...)`。这类错误 `--check-only` 一报一个准，成本很低。
 
 - 2026-11-18 **Slice 6 完成**（UI 增量刷新 II，本片改行为）：`ui/ActionPanel.gd` 的
   `_update_action_panel()` 改成「先算清单 `_ap_build_plan()`，再由 `_ap_apply_plan()` 决定复用」，
   `ui/TableArea.gd` 的 `_update_table_label()` 改成「内容签名不变就只重摆槽位、不重建小卡」；
   `verify_ui_perf` 28 → **50 条**，root 行数不变（2048），48/48 全绿。踩出的两条新坑：
  18. **「跳过已 `queue_free` 待删的子节点」是复用判定的默认口径**。`queue_free()` 的节点帧末才消失，
-     而 `_update_action_panel()` 同一帧里常常「先清空、再重建」；复用判定若把它们算作不匹配，
-     就永远匹配不上 —— 实测症状是「跨步骤复用正常，同一步骤内重复刷新却每帧重建一次」，
-     只有新加的那条断言能抓到（老测试全绿）。`_action_panel_rows()` 数行数本来就是这个口径，
-     两处必须一致，否则行高与实际子节点对不上。
+	 而 `_update_action_panel()` 同一帧里常常「先清空、再重建」；复用判定若把它们算作不匹配，
+	 就永远匹配不上 —— 实测症状是「跨步骤复用正常，同一步骤内重复刷新却每帧重建一次」，
+	 只有新加的那条断言能抓到（老测试全绿）。`_action_panel_rows()` 数行数本来就是这个口径，
+	 两处必须一致，否则行高与实际子节点对不上。
  19. **「内容没变」不等于「什么都不用做」**（与坑 7 同源）。桌面小卡的槽位 `slot_y` 由
-     “桌面: …” 文字高度决定，文字从一行变两行时小卡必须下移；所以复用路径仍然要重算
-     `position`，只省掉「销毁 + 建节点 + 补间」这三件最贵的事。
+	 “桌面: …” 文字高度决定，文字从一行变两行时小卡必须下移；所以复用路径仍然要重算
+	 `position`，只省掉「销毁 + 建节点 + 补间」这三件最贵的事。
 
 - 2026-11-18 **Slice 5 完成**（收尾，零行为改动）：删死文件 `scripts/TutorialUI.gd` + `.uid`、
   修 `CardData.gd` 自引用 preload、重写 `AI_PLAYER_AUDIT.md`（v2.0）、`project.godot` 删
@@ -750,14 +758,14 @@ environment/defaults/default_clear_color=Color(0.902, 0.941, 0.98, 1)
   差值就是被排除的 48 套测试）。真机 A/B 未做（本机 `adb devices` 为空，没插设备）。
   这一片踩出的三条新坑：
   20. **自引用 preload 不能「直接删」**。`CardData.gd` 的 `const CardDataScript = preload(自己)`
-      是它 `new()` 自己的唯一途径：静态函数里没有 `self`，脚本又没加 `class_name`（铁律 4 不许加）。
-      正确改法是补一个出口：`static var _self_script` + 首次 `load()` 后缓存（ResourceLoader 有
-      全局资源缓存，第二次起只是查表）。直接删掉 = `from_dict()` 再也构造不出实例。
+	  是它 `new()` 自己的唯一途径：静态函数里没有 `self`，脚本又没加 `class_name`（铁律 4 不许加）。
+	  正确改法是补一个出口：`static var _self_script` + 首次 `load()` 后缓存（ResourceLoader 有
+	  全局资源缓存，第二次起只是查表）。直接删掉 = `from_dict()` 再也构造不出实例。
   21. **`exclude_filter` 只影响打包，不影响测试**。`tools/run_tests.gd` 是在**工程目录**里
-      `--script tests/xxx.gd`，跟打包内容无关，所以排除 `tests/*` 后 48 套照常跑。
-      判据是「真机上有没有入口」：`net_smoke.gd` 靠 `--script` 启动，手机上没法传参 → 不必跟着包走。
+	  `--script tests/xxx.gd`，跟打包内容无关，所以排除 `tests/*` 后 48 套照常跑。
+	  判据是「真机上有没有入口」：`net_smoke.gd` 靠 `--script` 启动，手机上没法传参 → 不必跟着包走。
   22. **删 `project.godot` 的键要连 section 一起删**。只删 `3d/physics_engine` 会留下空的
-      `[physics]`；引擎下次 save 又会按默认值清一遍，纯 2D 项目不设这个键才是稳定态。
+	  `[physics]`；引擎下次 save 又会按默认值清一遍，纯 2D 项目不设这个键才是稳定态。
 
 - 2026-11-18 **回归修复（Slice 2b 引入：单机 AI 接力卡死）**：真机上 1 人 + 3 AI 对局，人类动完 →
   AI 1 正常出牌 → 之后整局停在「等待 XX 行动中...」，AI 2 / AI 3 再不动，点任何按钮都无效。
@@ -772,13 +780,13 @@ environment/defaults/default_clear_color=Color(0.902, 0.941, 0.98, 1)
   负向验证：把三处改动 `git stash` 掉再跑新测试 → A4 / B2 / B4 / C2 四条 FAIL
   （C2 实测「回合号 2 → 3 之后不动」，与真机现象逐字一致）。踩出的两条新坑：
   23. **复用路径 = 要接手「重建顺手做的所有收尾」，复位也算收尾**（坑 6 的升级版：那次只补了
-      「调用 `_update_ai_schedule()`」，没补「谁把闸门复位」）。判据：凡副作用由某个**布尔闸门**控制，
-      就去搜这个布尔被写成 `false` 的**所有**位置；只要有一处落在 `if _can_reuse_xxx(): ... return`
-      之后，就是定时炸弹。更稳的形态是换令牌（`turn_count` / 内容签名），而不是「先清标记」。
+	  「调用 `_update_ai_schedule()`」，没补「谁把闸门复位」）。判据：凡副作用由某个**布尔闸门**控制，
+	  就去搜这个布尔被写成 `false` 的**所有**位置；只要有一处落在 `if _can_reuse_xxx(): ... return`
+	  之后，就是定时炸弹。更稳的形态是换令牌（`turn_count` / 内容签名），而不是「先清标记」。
   24. **测试绕开了 UI 排程就抓不到这类 bug**。48 套里所有 AI 测试都直接调 `AIPlayer.auto_play()` /
-      `_ai_auto_play()`，「刷新 → 排程 → 1.5s 定时器 → 下一家」这一段无人覆盖，
-      所以 48/48 全绿也照样把卡死放上了真机。判据：**异步驱动必须有一套跑真实定时器的测试**
-      （`SceneTree.create_timer` + `await`），同步桩再多也不算覆盖。
+	  `_ai_auto_play()`，「刷新 → 排程 → 1.5s 定时器 → 下一家」这一段无人覆盖，
+	  所以 48/48 全绿也照样把卡死放上了真机。判据：**异步驱动必须有一套跑真实定时器的测试**
+	  （`SceneTree.create_timer` + `await`），同步桩再多也不算覆盖。
 
 - 2026-11-19 **回归修复（第二处 AI 卡死：族炸接炸链终局）**：真机 1 人 + 2 人机打出族炸、两家都不接，
   日志停在「无人接炸！XX 自由出牌」之后整局不动，再过一会儿连人都点不动。真因不在 UI ——
@@ -792,13 +800,8 @@ environment/defaults/default_clear_color=Color(0.902, 0.941, 0.98, 1)
   负向验证：只回退引擎那行 `+1` → D2 / D4 立刻 FAIL；恢复后全绿。**49/49 全绿**，`--quit-after 120`
   冒烟 0 ERROR / 0 WARNING。踩出的两条新坑：
   25. **「换手」不等于「叫了 `next_turn()`」**。`turn_count` 是跨模块的公共令牌（UI 排程 + `state_hash`），
-      凡函数里出现「牌权从 A 挪到 B」，都要显式 `turn_count += 1`。判据：搜「谁写了
-      `current_player_index`」，而不是搜「谁调了 `next_turn()`」—— 这次那条路径是自己赋值绕过了 `next_turn()`。
+	  凡函数里出现「牌权从 A 挪到 B」，都要显式 `turn_count += 1`。判据：搜「谁写了
+	  `current_player_index`」，而不是搜「谁调了 `next_turn()`」—— 这次那条路径是自己赋值绕过了 `next_turn()`。
   26. **单键令牌的抗错能力上限 = 对「漏更新」的容忍度**。`turn_count` 单键只能防「同一手重复排程」，
-      挡不住「换手但号没变」（坑 23 的令牌化没解决这一类）。双键把两类错误解耦：漏号只是多排一次。
-      凡「闸门 + 令牌」结构，令牌最好带一个**独立的第二维度**（这里是行动者身份），别指望单一计数永远同步。
-
-
-
-
-
+	  挡不住「换手但号没变」（坑 23 的令牌化没解决这一类）。双键把两类错误解耦：漏号只是多排一次。
+	  凡「闸门 + 令牌」结构，令牌最好带一个**独立的第二维度**（这里是行动者身份），别指望单一计数永远同步。

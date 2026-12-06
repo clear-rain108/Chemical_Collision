@@ -53,9 +53,14 @@ func _init() -> void:
 				checks += 1
 			elif (l.begins_with("FAIL:") or l.begins_with("ABORT:")) and first_fail == "":
 				first_fail = l
-		if code == 0 and first_fail == "":
+		if code == 0 and first_fail == "" and checks > 0:
 			print("PASS  %-32s (%d checks)" % [name, checks])
 			ok.append(name)
+		elif code == 0 and first_fail == "":
+			# 退出码 0 但一条 PASS 都没有 =「空壳套件」：只有 assert + print 的旧脚本，
+			# assert 被 -d 关掉时也照样 exit 0，等于永远不测任何东西。必须判红。
+			print("FAIL  %-32s exit=%d (0 checks，空壳套件：没有 PASS/FAIL 输出)" % [name, code])
+			bad.append(name)
 		else:
 			print("FAIL  %-32s exit=%d %s" % [name, code, first_fail])
 			bad.append(name)
