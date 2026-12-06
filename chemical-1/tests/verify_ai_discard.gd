@@ -2,6 +2,8 @@
 #   1) AI 达上限跳过 → 自动弃 1 张（计入 discard_count）+ 日志写明
 #   2) 人类达上限跳过 → 不进自动弃牌（由 UI 的弃牌模式处理），手牌不变
 #   3) 接炸链中达上限 → 日志说「不接炸」而不是「跳过」
+# 第三节的布置用固定洗牌种子（`init_game(4, 3, 20261206)`）+ `_take_cards()` 凑 H / Li：
+#   只扫抽牌堆的话，洗牌随机会让这两张牌先发给别人，布置间歇性失败（跑全量时才偶发，最难查）。
 # 运行：Godot --headless --path . -s tests/verify_ai_discard.gd
 extends SceneTree
 
@@ -54,6 +56,40 @@ func _has_log(gm, needle: String) -> bool:
 	return false
 
 
+# 凑牌：按元素符号各取 1 张 —— 先看自己手里，再从牌库（`db.deck` 是抽牌堆）拿，
+# 最后才从别的玩家手里抽。只看牌库会在洗牌后间歇性失败（H / Li 可能已经发给别人）。
+# 只摘牌、不往目标座位塞牌：调用方自己决定什么时候 `hand.clear()` + `add_card()`。
+func _take_cards(gm, seat: int, symbols: Array) -> Array:
+	var db = gm.get_database()
+	var own = gm.players[seat].hand
+	var out: Array = []
+	for sym in symbols:
+		var found = null
+		for card in own:
+			if card.symbol == sym:
+				found = card
+				break
+		if found == null:
+			for card in db.deck:
+				if card.symbol == sym:
+					found = card
+					break
+			if found != null:
+				db.deck.erase(found)
+		if found == null:
+			for p in gm.players:
+				if found != null:
+					break
+				for card in p.hand:
+					if card.symbol == sym:
+						found = card
+						p.hand.erase(card)
+						break
+		if found != null:
+			out.append(found)
+	return out
+
+
 # ============================================================
 # 一、AI 达上限跳过：自动弃 1 张
 # ============================================================
@@ -104,19 +140,15 @@ func _test_human_no_auto_discard() -> void:
 # ============================================================
 func _test_chain_limit_wording() -> void:
 	var gm = GameManagerScript.new()
-	gm.init_game(4, 3)
+	# 固定洗牌种子：本节的布置依赖「H / Li 这两张牌能拿到手」，随机牌序下会间歇性找不到（0 条时照样绿、
+	# 偶尔翻红最难查）。种子固定后同一副牌序，任意机器结果一致。
+	gm.init_game(4, 3, 20261206)
 	# P1 拿 2 张同族牌 → 族炸 → 链路拉起来（顺时针，第一个问 P2）
 	var p1 = gm.players[1]
-	p1.hand.clear()
 	var db = gm.get_database()
-	var h: Array = []
-	for card in db.deck:
-		if card.symbol == "H" or card.symbol == "Li":
-			h.append(card)
-			if h.size() == 2:
-				break
+	var h: Array = _take_cards(gm, 1, ["H", "Li"])
+	p1.hand.clear()
 	for card in h:
-		db.deck.erase(card)
 		p1.add_card(card)
 	_check(h.size() == 2, "布置：找到 H + Li 两张牌（实际 %d）" % h.size())
 	# 再给 P1 留一张垫底牌，否则出完 2 张即获胜，接炸链根本不会拉开
