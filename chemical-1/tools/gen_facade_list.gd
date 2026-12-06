@@ -9,6 +9,11 @@ extends SceneTree
 # 只认「接收者是节点」的 call：scene / ui / host / guest / uis[i] / actor / fake
 const RECEIVERS := ["scene", "ui", "host", "guest", "actor", "fake", "s", "small"]
 
+# 极少数「变量名也叫 ui、但其实是子模块」的误抓：verify_vote_ui 里 `var ui = scene.ui_vote`
+# 调的是 VoteBox 自己的方法（如 _result_text），不在 root 门面上 —— 排除掉，
+# 否则清单会逼着 root 凭空长一个没人用的转发。
+const SKIP := ["_result_text"]
+
 func _init() -> void:
 	var re := RegEx.new()
 	# .call("_name"  或  .call( "_name"
@@ -35,7 +40,7 @@ func _init() -> void:
 					continue
 				for m in re.search_all(line):
 					var n := m.get_string(1)
-					if n.begins_with("_"):
+					if n.begins_with("_") and not SKIP.has(n):
 						names[n] = true
 		f = dir.get_next()
 	dir.list_dir_end()

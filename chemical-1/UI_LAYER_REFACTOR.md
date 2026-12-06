@@ -475,7 +475,7 @@ RESULT: 46/47 PASSED
 
 ### 5.3 门面守卫：`tests/verify_ui_facade.gd`
 
-守住三件事：77 个测试反射调用的方法都在、4 个直写字段存在且**可写**、`CARD_W/CARD_H` 常量还在。
+守住三件事：**111 个**测试反射调用的方法都在、4 个直写字段存在且**可写**、`CARD_W/CARD_H` 常量还在。
 
 清单来源是机械抽取（`tools/gen_facade_list.gd`），不是手写：
 
@@ -483,8 +483,11 @@ RESULT: 46/47 PASSED
 Gd --headless --path . --script tools/gen_facade_list.gd
 ```
 
-把输出数组粘进 `verify_ui_facade.gd` 的 `MUST_HAVE_METHODS`。
+把输出数组粘进 `verify_ui_facade.gd` 的 `MUST_HAVE_METHODS`（连换行一起粘，别手工重排）。
 **每片结束后重跑一次生成器**，若清单变了（说明某套测试新增了反射调用）要同步。
+生成器只认 `scene / ui / host / guest / actor / fake / s / small` 这几个接收者的 `.call("_…")`；
+`var ui = scene.ui_vote` 这类「变量名叫 ui、其实是子模块」的误抓由 `SKIP` 常量排除
+（目前只有 `_result_text`，它是 VoteBox 的方法，不该逼 root 长转发）。
 
 ### 5.4 搬运工具：`tools/move_funcs.gd`
 

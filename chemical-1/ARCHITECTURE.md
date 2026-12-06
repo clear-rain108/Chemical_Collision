@@ -666,30 +666,45 @@ HelpPage (Control, full rect, visible=false)
 布局 `_layout_hand_cards()`：一行居中；张数超过"不重叠容量"后按
 `step = min(CARD_STEP_MAX=60, (可用宽 - 牌宽) / (n-1))` 压缩重叠，
 重叠露出不足 72% 时切换紧凑牌面（内容左对齐，保证左侧窄条可读）。
-纵向再叠一道「中间高、两边低」的浅弧（M3，见下节），x 完全不受它影响。
+纵向再叠一道「中间高、两边低」的浅弧，每张牌再按「离正中多远」往外转一点（M3 扇形，见下节）；
+弧只动 y、扇只转牌，x 的步长与居中原样复用，只额外让出 `_hand_fan_overhang(n).x`（8° 时 7.75px）
+的留白，两端的角才不会被 `HandContainer` 裁掉。
 
-### 手牌弧形（M3：只做 y 的浅弧）
+### 手牌弧形 + 扇形（M3：y 下沉 + 微转）
 
-手牌不是一条直排，而是一道浅弧：正中那张停在基准行
-`base_y = HAND_H(158) − CARD_H(118) − HOVER_LIFT(20) = 20`，越往两侧越往下沉，
-最外侧下沉满 `HAND_ARC_LIFT = 16`。
+手牌不是一条直排，而是一把握在手里的扇：正中那张停在基准行
+`base_y = HAND_H(158) − CARD_H(118) − HOVER_LIFT(20) = 20`，越往两侧越往下沉、也越往外翘，
+最外侧下沉满 `HAND_ARC_LIFT = 12`、转满 `HAND_FAN_MAX_DEG = 8°`（左负右正）。
 
 | 项 | 值 / 实现 | 为什么 |
 |----|-----------|--------|
-| 开关 | `HAND_ARC_ENABLED = true`（`GameUI` 常量，与 `CARD_W/CARD_H/HOVER_LIFT` 同一节） | 关掉即退回「一条直排」，几何与 M2 逐像素一致，对照 / 回滚不用改布局代码 |
+| 开关 | `HAND_ARC_ENABLED = true` / `HAND_FAN_ENABLED = true`（`GameUI` 常量，与 `CARD_W/CARD_H/HOVER_LIFT` 同一节） | 两个开关各自可关：关掉即退回「一条直排」，几何与 M2 逐像素一致，对照 / 回滚不用改布局代码 |
 | 下沉量 | `offset(i, n) = HAND_ARC_LIFT · (2t − 1)²`，`t = i / (n − 1)` | 二次曲线两端斜率最大、正中最平，读起来就是一道自然的弧；三角波会在正中露出折角 |
-| 只动 y | x 的步长 / 居中原样复用 `_layout_hand_cards()`，弧不参与 | 弧只认「下标比例」不认像素：牌多到要叠卡（step 60 / 47）时弧照样对得上 |
-| 不旋转 | 牌面 `rotation` 恒 0 | 一旋转，`_card_hover_rect` / `_card_core_rect`、拖拽幽灵、紧凑牌面（内容左对齐）全要跟着转，收益不抵复杂度 |
+| 扇形角度 | `_hand_fan_deg(i, n)`：`off = i − (n − 1)/2`，`deg = clamp(off × HAND_FAN_DEG_PER_CARD(2°), ±HAND_FAN_MAX_DEG(8°))` | 左边逆时针翘、右边顺时针翘（Godot 正角 = 顺时针），合起来才是一把握在手里的扇；每张 2° 是「看得出是扇、又不至于让符号歪到难读」的上限 |
+| 旋转外包框 | `_hand_fan_overhang(n)`：绕中心转 θ 的 w×h 矩形，半宽 `(w·cosθ + h·sinθ)/2`、半高 `(w·sinθ + h·cosθ)/2`，各减 `w/2`、`h/2` 即每边多出来的像素；95×118 @8° → x 7.75 / y 6.04 | 解析值，不靠试数；横向留白进 `start_x` 与 `avail`，两端的角不会被容器裁掉 |
+| 下沉只动 y | x 的步长 / 居中原样复用 `_layout_hand_cards()`，弧不参与 | 弧只认「下标比例」不认像素：牌多到要叠卡（step 60 / 47）时弧照样对得上 |
 | 两边下沉（**不是**中间上抬） | 正中 = 基准行，两侧往下走 | 手牌带上沿只剩 `HOVER_LIFT(20)` 的悬停余量：正中上抬后那张牌一悬停就顶出带外（y < 0）。往下沉则悬停余量一分不动 |
-| 上限 20 | `HAND_ARC_LIFT(16) ≤ 手牌带空档 = HAND_H(158) − CARD_H(118) − HOVER_LIFT(20) = 20` | 带底原有 20px 空档是唯一余量；16 让最外侧牌底落在 644，离画布底 648 还留 4px（不贴边） |
-| n ≤ 2 不起弧 | `offset` 恒 0 | 两张牌硬弯只会看起来像错位，不是「弧」 |
-| 落点真源 | `meta("base_pos") = (x, base_y + offset)`；`btn.position.y = base_pos.y − 选中上浮` | 命中 / 拖拽 / 悬停 / 发牌入场全读 `base_pos`，弧自动跟着走，不存第二套坐标 |
-| 拖拽指示线 | 顶端 `_hand_base_y()`（= 最高那张的牌顶），高度 `CARD_H + _hand_arc_lift(n)` | 不补这段高度，矮的那一侧会露在指示线外 |
+| 上限 12 | `HAND_ARC_LIFT(12) + 6.04 ≤ 手牌带空档 = HAND_H(158) − CARD_H(118) − HOVER_LIFT(20) = 20` | 带底原有 20px 空档是唯一余量：16 时 16 + 6.04 = 22.04 直接出带，12 仍留 2px；最外侧牌底 + 转出来的角都落在 648 画布内 |
+| n ≤ 2 不起弧不转 | `offset` / `deg` 恒 0 | 两张牌硬弯硬转只会看起来像错位，不是「弧」也不是「扇」 |
+| 旋转中心 | `_layout_hand_cards()` 里先写 `pivot_offset = (CARD_W/2, CARD_H/2)` 再写 `rotation_degrees` | pivot 缺省在左上角；顺序反了（先转再设 pivot）等于绕左上角甩出去，牌会整张飞出牌位 |
+| 悬停转正 | `_tween_card_rot()`：悬停 → 0°、落下 → `meta("fan_deg")`；`HOVER_ANIM_MS = 80ms` 与位移 / 缩放同拍，`_kill_rot_tween()` 单独收 | 目标角度读 meta 而不是重算下标：拖拽重排后 `hand_idx` 已变，重算会把牌转到别人的角度。三通道同一时长才是一次动作，分两拍就成了「先转正、再抬起来」 |
+| 旋转命中 | `_card_local_point(mp, btn)` 把鼠标点按「这张牌静止时的中心」逆旋回未旋转坐标系，`_card_rect_has(btn, mp, rect)` 空矩形一律不命中、`abs(deg) < 0.01` 直接返回原点；`_hover_hit_index` / `_hover_hit_index_padded`（外扩在局部系里 grow）/ `_hit_card_at` / `_update_hover_at` 四处共用 | 8° 时两端「看到的牌」与「判到的牌」差 7.7px（正好是 `ov.x`），中间窄缝还会两张互抢；改成多边形 / SAT 会把「滞回（核心条带）」与「超判（base ∪ 抬起）」两层语义一起推倒，逆旋只换点的坐标系、rect 一个数都不用动 |
+| 拖拽幽灵 | `_make_drag_ghost()` 复制源牌后显式 `rotation_degrees = 0` | `duplicate()` 会把 ±8° 一起带过来，歪着跟手像卡在牌缝里；摆正后 position 回到轴对齐语义，`_drag_grab = 鼠标 − base_pos` 就是真正的抓点偏移 |
+| 入场 | `_animate_new_hand_cards()` 的平行补间多一条 `rotation_degrees: 0 → meta("fan_deg")`（同一 `TRANS_CUBIC/EASE_OUT` + 同一 stagger）；`_snap_card_position()` 收尾钉回 `meta("fan_deg")`（悬停那张跳过） | 不带角度通道，牌就是「歪着从天上掉下来」。收尾不钉，补间被重排 / 悬停掐断就停在 0°~8° 中间 |
+| 落点真源 | `meta("base_pos") = (x, base_y + offset)`；`btn.position.y = base_pos.y − 选中上浮` | 命中 / 拖拽 / 悬停 / 发牌入场全读 `base_pos`，弧自动跟着走，不存第二套坐标（角度同理只存 `meta("fan_deg")`） |
+| 拖拽指示线 | 顶端 `_hand_base_y()`（= 最高那张的牌顶），高度 `CARD_H + _hand_arc_lift(n) + _hand_fan_overhang(n).y` | 不补这两段高度，矮的 / 转出来的那一侧会露在指示线外 |
 | 悬停 / 缩放 | 一律相对 `base_pos` 加减 | 正中那张悬停 = `base_y − 20 = 0`，正好贴住带顶不出界（与 M2 平排同值） |
 
-实现：`ui/HandView.gd` 的 `_hand_arc_offset(i, n)` / `_hand_arc_lift(n)`（纯函数，`GameUI` 留同名转发给测试）；
-回归：`tests/verify_hand_layout.gd::_test_arc`（纯函数性质 / 真实布局在手牌带内 / 悬停不出带顶 / x 不受影响 / 指示线罩住整排）
-与 `verify_layout` 的「弧形最低那张牌底不出画布」「下沉量 ≤ 带底空档」两条。
+实现：`ui/HandView.gd` 的 `_hand_arc_offset(i, n)` / `_hand_arc_lift(n)` / `_hand_fan_deg(i, n)` /
+`_hand_fan_overhang(n)` / `_card_local_point(mp, btn)` / `_card_rect_has(btn, mp, rect)` /
+`_tween_card_rot(btn, deg)` / `_kill_rot_tween(btn)`（纯函数、命中工具、角度补间，`GameUI` 全部留同名转发给测试）；
+入场的两条旋转通道落在 `ui/CardMotion.gd` 的 `_animate_new_hand_cards()` / `_snap_card_position()`。
+回归：`tests/verify_hand_layout.gd::_test_arc`（纯函数性质 / 真实布局在手牌带内 / 悬停不出带顶 / x 不受影响 /
+指示线罩住整排）、`::_test_fan`（18 条：角度对称 / 封顶 / n ≤ 2 不转 / pivot 居中 / 外包框等于实测 AABB /
+两端的角不出画布 / 悬停转正 / 落下回角度）、`::_test_fan_hit`（12 条：牌心是不动点 / 0° 恒等 /
+真画到的角判给自己而轴对齐矩形判不到 7.7px / 外包框里的空白不抢命中 / 空矩形哨兵 / 5×5 采样正逆互逆 /
+核心条带不串位 / 幽灵摆正 / 收尾钉角度），以及 `verify_layout` 的「弧形 + 扇形最低那张牌底不出画布」
+「弧形下沉 + 旋转外扩 ≤ 带底空档」与 `verify_touch_ui` 的「牌外 5px 探针跟着旋」（缓冲区在牌自己的坐标系里 grow）。
 
 ### 手牌重排（拖拽 + 「重排 ⇅」按钮）
 
@@ -737,7 +752,7 @@ _update_hand_buttons()    → ① _selected_cards(cp)：遍历 selected_indices�
 
 | 机制 | 实现 | 为什么必须这样 |
 |------|------|----------------|
-| 判定几何固定 | `_card_hover_rect()` = 静止位置 ∪ 抬起位置 `{base-(0,20), 115×138}`，只用 `base_pos` 算 | 若命中区随"抬起"变化，会出现 抬起→让出底部20px→移出→落回→再进入 的自激抖动 |
+| 判定几何固定 | `_card_hover_rect()` = 静止位置 ∪ 抬起位置 `{base-(0,20), 115×138}`，只用 `base_pos` 算；M3 起这三个 rect **仍是轴对齐的**，扇形转过的牌由 `_card_rect_has()` 先把点逆旋回静止坐标系再比（见「手牌弧形 + 扇形」的「旋转命中」行） | 若命中区随"抬起"变化，会出现 抬起→让出底部20px→移出→落回→再进入 的自激抖动 |
 | 不用引擎信号 | 不连 `mouse_entered/mouse_exited`，改由 `_process → _update_hand_hover()` 轮询 | 引擎 pick 结果会随 `position`/`z_index` 变化翻转 |
 | 重叠归属 | 命中重叠时取索引最大（最上层）；但鼠标仍在当前牌"核心区"`_card_core_rect()` 内则保持 | 重叠窄条处两张牌互相抢 hover，表现为抽搐 |
 | 抬起牌优先 | 已抬起的牌以 `z=20` 压住相邻牌，`_card_raised_rect()`（= 静止位置上方 20px 的绘制矩形）命中时直接保持，不再走静态规则 | 否则指针明明在抬起牌画出来的区域里，静态规则却判给被压住的后一张 → 沿顶栏滑过时逐张乱跳 |

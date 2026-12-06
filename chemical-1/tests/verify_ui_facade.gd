@@ -4,9 +4,9 @@
 #
 # 为什么需要它：拆分后 GameUI.gd 变成「装配 + 转发门面」，逻辑下沉到
 # scripts/ui/*、scripts/pages/*、scripts/game/*、scripts/net/*。
-# 76 个私有方法 + attach_session 都是测试用 scene.call("...") 反射调用的，
-# 任何一处漏转发 => 对应那套测试在很深的位置报 "Invalid call"。
-# 本测试在拆分的每一片之后跑一次，直接指出「哪个方法没了」，不用等 46 套跑完。
+# 清单里 110 个私有方法 + 手工补的 attach_session（共 111 个）都是测试用 scene.call("...")
+# 反射调用的，任何一处漏转发 => 对应那套测试在很深的位置报 "Invalid call"。
+# 本测试在拆分的每一片之后跑一次，直接指出「哪个方法没了」，不用等 62 套跑完。
 #
 # 清单来源（机械生成，勿手改）：
 #   godot --headless --path . --script tools/gen_facade_list.gd
@@ -16,28 +16,35 @@ extends SceneTree
 
 var fails: int = 0
 
-# ---- 测试反射调用的私有方法（tools/gen_facade_list.gd 生成，77 个）----
+# ---- 测试反射调用的私有方法（tools/gen_facade_list.gd 生成，110 个）----
 const MUST_HAVE_METHODS := [
-	"_apply_card_compact", "_apply_card_selection", "_begin_drag", "_build_card_button", "_can_reorder_hand",
-	"_card_core_rect", "_card_hover_rect", "_clear_net_over_notice", "_ensure_log_panel",
-	"_finish_drag", "_get_card_color", "_hand_order_sig", "_hand_view_player",
+	"_ai_auto_play", "_animate_new_hand_cards", "_apply_card_compact", "_apply_card_selection",
+	"_apply_hover", "_begin_drag", "_build_card_button", "_build_direction_ring", "_build_seats",
+	"_build_table_decor", "_can_reorder_hand", "_capture_play_fly_in", "_card_core_rect",
+	"_card_hover_rect", "_card_local_point", "_card_rect_has", "_clear_net_over_notice",
+	"_close_audio_page", "_ensure_log_panel", "_finish_drag", "_fly_discarded_card",
+	"_get_card_color", "_hand_arc_lift", "_hand_arc_offset", "_hand_base_y", "_hand_fan_deg",
+	"_hand_fan_overhang", "_hand_order_sig", "_hand_view_player", "_handle_result",
 	"_help_valence_text", "_hide_warning_toast", "_hit_card_at", "_hotseat_handoff_pending",
 	"_hover_hit_index", "_hover_keep_above", "_human_players", "_init_game", "_insert_slot_at",
 	"_is_hotseat", "_kill_hover_tween", "_layout_hand_cards", "_layout_log_panel",
 	"_layout_rule_tips", "_level0_create_rule_tips", "_level0_make_tip_box",
 	"_level0_rule_tips_text", "_level0_set_rule_tips_visible", "_level0_show_flow_step",
 	"_level0_show_ui_step", "_level0_start_phase2", "_level0_update_rule_tips",
-	"_make_panel_style", "_my_seat", "_net_can_operate", "_net_wait_text", "_on_card_clicked",
-	"_on_discard_mode", "_on_hand_card_hover", "_on_hand_reorder", "_on_hint_toggled",
-	"_on_hotseat_handoff_confirmed", "_on_pass", "_on_quit_game", "_on_start_game",
-	"_on_start_tutorial", "_online_on_session_closed", "_open_room_page", "_panel_style_template",
-	"_refresh_ui",
-	"_room_bind_session", "_room_join", "_room_leave", "_room_refresh", "_room_start",
-	"_room_start_host", "_room_teardown", "_sel_cards", "_set_hover_index", "_set_log_visible",
-	"_show_center_warning", "_show_end_page", "_show_info", "_show_sequence_constraint_dialog",
-	"_show_start_page", "_step_reset", "_update_action_panel", "_update_card_info_label",
-	"_update_hand_buttons", "_update_hover_at", "_update_log_label", "_update_net",
-	"_update_status_bar", "_update_table_label", "_view_player",
+	"_make_drag_ghost", "_make_drag_line", "_make_panel_style", "_my_seat", "_net_can_operate",
+	"_net_wait_text", "_on_audio_test_pressed", "_on_button_hover_scale",
+	"_on_button_press_scale", "_on_card_clicked", "_on_discard_mode", "_on_hand_card_hover",
+	"_on_hand_reorder", "_on_hint_toggled", "_on_hotseat_handoff_confirmed", "_on_pass",
+	"_on_quit_game", "_on_start_game", "_on_start_tutorial", "_online_on_session_closed",
+	"_open_audio_page", "_open_room_page", "_panel_style_template", "_play_table_sound",
+	"_refresh_ui", "_refuse", "_room_bind_session", "_room_join", "_room_leave", "_room_refresh",
+	"_room_start", "_room_start_host", "_room_teardown", "_sel_cards", "_set_hover_index",
+	"_set_log_visible", "_show_center_warning", "_show_end_page", "_show_info",
+	"_show_sequence_constraint_dialog", "_show_start_page", "_snap_card_position", "_step_reset",
+	"_sync_audio_page", "_toggle_mute_with_hint", "_update_action_panel",
+	"_update_card_info_label", "_update_direction_ring", "_update_hand_buttons",
+	"_update_hand_label", "_update_hover_at", "_update_log_label", "_update_net", "_update_seats",
+	"_update_status_bar", "_update_table_decor", "_update_table_label", "_view_player",
 	# 公开方法（下划线过滤抓不到，手工补）
 	"attach_session",
 ]
