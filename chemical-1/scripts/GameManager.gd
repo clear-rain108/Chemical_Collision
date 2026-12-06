@@ -1008,10 +1008,17 @@ func next_turn() -> void:
 
 
 # -------- 族炸接炸链轮询 --------
+# 方向和 next_turn / _start_new_round / set_sequence_constraint 共用同一个真源：
+# 接炸链也是一次「挨个问下一位」，逆时针局里下一位是 idx−1（4 人局 P0 炸 → 问 P3）。
+# 历史 bug：这里写死过 (next_idx + 1) % players.size()，于是方向环 / 状态栏已经翻成
+# 「逆时针」，链里却还在顺时针点名 —— 骷髅炸金服无冷却、链几乎不断，整局牌序都是反的；
+# 标准局链短（接完就回炸弹主人），只表现成「出了族炸之后偶发错一手」。
 func _intercept_next() -> void:
+	if clan_bomb_owner < 0:      # 防御：链已收尾却被误调，别把牌权甩到无关座位
+		return
 	var next_idx = clan_bomb_owner
 	for _i in range(players.size()):
-		next_idx = (next_idx + 1) % players.size()
+		next_idx = _get_next_index_in_direction(next_idx)
 		if next_idx != clan_bomb_owner and players[next_idx].get_hand_count() > 0 and not players[next_idx].has_passed:
 			turn_count += 1
 			current_player_index = next_idx

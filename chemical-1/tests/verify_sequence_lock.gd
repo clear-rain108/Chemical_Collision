@@ -274,7 +274,147 @@ func _test_overwrite_and_ai() -> void:
 
 
 # ============================================================
-# 七、快照 / 可用牌型提示
+# 七、接炸链的点名顺序 = 当前出牌方向
+# ============================================================
+# 接炸链走的是 next_turn() → _intercept_next() 这条**独立分支**，但方向只有一个真源。
+# 历史 bug：_intercept_next() 里写死 (idx + 1) % n，逆时针局出了族炸之后，
+# 方向环 / 状态栏已经翻成「逆时针」，牌权却还在顺时针点名 ——
+# 标准局链短（接完就回炸弹主人）只错一两手；骷髅炸金服无冷却、链不断，整局牌序都是反的。
+func _has_log(gm, needle: String) -> bool:
+	for line in gm.log_messages:
+		if str(line).contains(needle):
+			return true
+	return false
+
+
+func _test_chain_follows_direction() -> void:
+	const CLAN_BOMB = CardPatternsScript.CardPattern.CLAN_BOMB
+	const ELEMENT = CardPatternsScript.CardPattern.ELEMENT
+
+	# (a) 顺时针基线：P0 族炸 → 问 P1（改动前的行为，锁住不回退）
+	var gm = GameManagerScript.new()
+	gm.init_game(4, 3)
+	_set_hand(gm, 0, ["Na", "K", "Fe"])
+	gm.current_player_index = 0
+	gm.is_round_starter = true
+	var ra = gm.play_cards(0, gm.players[0].hand.slice(0, 2), {}, CLAN_BOMB)
+	_check(ra == 0, "顺时针：P0 出族炸成功（实际 %d）" % ra)
+	_check(gm.current_player_index == 1,
+		"顺时针：接炸链问 P1（实际 %d）" % gm.current_player_index)
+
+	# (b) 逆时针的普通轮转（对照组：这条一直是好的）
+	var gm1 = GameManagerScript.new()
+	gm1.init_game(4, 3)
+	gm1.direction_clockwise = false
+	_set_hand(gm1, 0, ["Fe", "C", "N"])
+	gm1.current_player_index = 0
+	gm1.is_round_starter = true
+	gm1.play_cards(0, gm1.players[0].hand.slice(0, 1), {}, ELEMENT)
+	_check(gm1.current_player_index == 3,
+		"逆时针：普通出牌后牌权给 P3（实际 %d）" % gm1.current_player_index)
+
+	# (c) 逆时针 + 族炸：链首必须问 P3（写死顺时针会得到 P1）
+	#     —— 本节的核心断言
+	var gm2 = GameManagerScript.new()
+	gm2.init_game(4, 3)
+	gm2.direction_clockwise = false
+	_set_hand(gm2, 0, ["Na", "K", "Fe"])
+	for i in range(1, 4):
+		_set_hand(gm2, i, ["Fe", "C", "N", "O"])
+	gm2.current_player_index = 0
+	gm2.is_round_starter = true
+	var rc = gm2.play_cards(0, gm2.players[0].hand.slice(0, 2), {}, CLAN_BOMB)
+	_check(rc == 0, "逆时针：P0 出族炸成功（实际 %d）" % rc)
+	_check(gm2.clan_bomb_chain_active, "逆时针：接炸链已拉开")
+	_check(gm2.clan_bomb_owner == 0, "逆时针：链主人是 P0（实际 %d）" % gm2.clan_bomb_owner)
+	_check(gm2.current_player_index == 3,
+		"逆时针：链首问 P3（实际 %d；写死顺时针会问 1）" % gm2.current_player_index)
+
+	# (d) 链内逐位递减（逆时针）：P3 → P2 → P1 → 链结束回 P0
+	var t_chain = gm2.turn_count
+	gm2.player_pass(3)
+	_check(gm2.current_player_index == 2,
+		"逆时针链中：P3 不接炸 → 问 P2（实际 %d）" % gm2.current_player_index)
+	_check(gm2.turn_count == t_chain + 1,
+		"逆时针链中：每问一位 turn_count +1（%d → %d）" % [t_chain, gm2.turn_count])
+	gm2.player_pass(2)
+	_check(gm2.current_player_index == 1,
+		"逆时针链中：P2 不接炸 → 问 P1（实际 %d）" % gm2.current_player_index)
+	gm2.player_pass(1)
+	_check(not gm2.clan_bomb_chain_active, "逆时针：全员不接 → 链结束")
+	_check(gm2.current_player_index == 0,
+		"逆时针：无人接炸后牌权回炸弹主人 P0（实际 %d）" % gm2.current_player_index)
+	_check(_has_log(gm2, "无人接炸"), "逆时针：日志写明「无人接炸」")
+
+	# (e) 链中换人接炸：新主人之后仍按逆时针点名（P2 接炸 → 问 P1）
+	var gm3 = GameManagerScript.new()
+	gm3.init_game(4, 3)
+	gm3.direction_clockwise = false
+	_set_hand(gm3, 0, ["Na", "K", "Fe"])
+	_set_hand(gm3, 1, ["Fe", "C", "N", "O"])
+	_set_hand(gm3, 2, ["He", "Ne", "Ar", "Fe"])
+	_set_hand(gm3, 3, ["Fe", "C", "N", "O"])
+	gm3.current_player_index = 0
+	gm3.is_round_starter = true
+	gm3.play_cards(0, gm3.players[0].hand.slice(0, 2), {}, CLAN_BOMB)
+	gm3.player_pass(3)
+	_check(gm3.current_player_index == 2,
+		"逆时针链中：P3 跳过 → 问 P2（实际 %d）" % gm3.current_player_index)
+	var re = gm3.play_cards(2, gm3.players[2].hand.slice(0, 3), {}, CLAN_BOMB)
+	_check(re == 0, "逆时针链中：P2 用 3 张族炸接炸成功（实际 %d）" % re)
+	_check(gm3.clan_bomb_owner == 2,
+		"逆时针链中：链主人换成 P2（实际 %d）" % gm3.clan_bomb_owner)
+	_check(gm3.current_player_index == 1,
+		"逆时针链中：换主人后问 P2 的逆时针下一名 P1（实际 %d）" % gm3.current_player_index)
+
+	# (f) 真实路径：先出顺序牌翻成逆时针，一轮走完后再出族炸 → 问 P3
+	var gm4 = GameManagerScript.new()
+	gm4.init_game(4, 3)
+	for i in range(4):
+		_set_hand(gm4, i, ["Fe", "C", "N", "O"])
+	var rseq = _open_sequence(gm4)
+	_check(rseq == 1 and not gm4.direction_clockwise,
+		"顺序牌：打出后方向翻成逆时针（返回 %d）" % rseq)
+	gm4.set_sequence_constraint(CardPatternsScript.CardPattern.COMPOUND)
+	gm4.player_pass(3)   # target 跳过 → 罚抽 2 张，牌权继续逆时针
+	gm4.player_pass(2)
+	gm4.player_pass(1)   # 只剩 P0 → 新一轮，牌权逆时针回到 P0
+	_check(gm4.current_player_index == 0 and not gm4.clan_bomb_chain_active,
+		"顺序牌之后：一轮走完牌权回 P0（实际 %d）" % gm4.current_player_index)
+	_set_hand(gm4, 0, ["Na", "K", "Fe"])
+	gm4.is_round_starter = true
+	gm4.play_cards(0, gm4.players[0].hand.slice(0, 2), {}, CLAN_BOMB)
+	_check(gm4.current_player_index == 3,
+		"顺序牌翻转方向后：族炸链问 P3（实际 %d）" % gm4.current_player_index)
+
+	# (g) 3 人局边界：逆时针 P0 族炸 → 问 P2
+	var gm5 = GameManagerScript.new()
+	gm5.init_game(3, 2)
+	gm5.direction_clockwise = false
+	_set_hand(gm5, 0, ["Na", "K", "Fe"])
+	gm5.current_player_index = 0
+	gm5.is_round_starter = true
+	gm5.play_cards(0, gm5.players[0].hand.slice(0, 2), {}, CLAN_BOMB)
+	_check(gm5.current_player_index == 2,
+		"3 人局逆时针：族炸链问 P2（实际 %d）" % gm5.current_player_index)
+
+	# (h) 方向真源本身（4 / 8 人局四个角）
+	var g6 = GameManagerScript.new()
+	g6.init_game(4, 3)
+	_check(g6._get_next_index_in_direction(0) == 1 and g6._get_next_index_in_direction(3) == 0,
+		"4 人局顺时针：(0→1, 3→0)")
+	g6.direction_clockwise = false
+	_check(g6._get_next_index_in_direction(0) == 3 and g6._get_next_index_in_direction(3) == 2,
+		"4 人局逆时针：(0→3, 3→2)")
+	var g8 = GameManagerScript.new()
+	g8.init_game(8, 7)
+	_check(g8._get_next_index_in_direction(7) == 0, "8 人局顺时针：(7→0)")
+	g8.direction_clockwise = false
+	_check(g8._get_next_index_in_direction(0) == 7, "8 人局逆时针：(0→7)")
+
+
+# ============================================================
+# 八、快照 / 可用牌型提示
 # ============================================================
 func _test_snapshot_and_info() -> void:
 	var gm = GameManagerScript.new()
@@ -298,6 +438,7 @@ func _run() -> void:
 	_test_target_completes_and_penalty()
 	_test_discard_and_pass()
 	_test_overwrite_and_ai()
+	_test_chain_follows_direction()
 	_test_snapshot_and_info()
 	_finish()
 

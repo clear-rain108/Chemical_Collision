@@ -293,7 +293,7 @@ player_pass(idx) → 上限检查 → 抽牌 → next_turn()
 player_discard_and_pass(idx, card) → 上限弃牌（target 额外罚抽 2 张并结束约束）
 set_sequence_constraint(p) → target = 反转方向上的下一名（跳过空手牌）+ 日志 + next_turn()
 player_fail_sequence_constraint(idx) → 罚抽 2 张 + has_passed + 清约束 + next_turn()
-next_turn() → 族炸链? _intercept_next() : 找下一位未pass玩家
+next_turn() → 族炸链? _intercept_next()（按当前方向挨个问）: 找下一位未pass玩家（同方向）
 _init_tutorial(level) → 预设手牌 + 教程步骤初始化（含顺序约束三字段复位）
 _check_tutorial_progress(pattern, human) → 进度检查
 ```
@@ -1427,7 +1427,7 @@ GameManager.init_game / init_tutorial
   人类: 选牌→选牌型→卤族互化→化合价→play_cards
   AI: 单机 1.5s 定时→AIPlayer.auto_play（= plan + 落子）→play_cards；联机由主机 host_step_ai 代打后广播
   pass: 上限→弃牌模式 / 正常→抽1张→next_turn
-  族炸: clan_bomb_chain_active→next_turn→_intercept_next
+  族炸: clan_bomb_chain_active→next_turn→_intercept_next（按当前方向挨个问，逆时针 P0→P3）
   溢出: compound_immune→免疫族炸
   手牌=0 → GAME_OVER
 ```
@@ -1449,7 +1449,7 @@ GameManager.init_game / init_tutorial
 | generate_deck | CardDatabase.gd | O(28×copies) |
 | shuffle | CardDatabase.gd | O(n) Fisher-Yates |
 | plan (AI) | AIPlayer.gd | O(n²) 化合物配对（只读，不改局面） |
-| _intercept_next | GameManager.gd | O(n) 顺时针查找 |
+| _intercept_next | GameManager.gd | O(n) 按 `_get_next_index_in_direction()` 挨个问（顺 / 逆同源，见 §10 回合循环）|
 
 ---
 

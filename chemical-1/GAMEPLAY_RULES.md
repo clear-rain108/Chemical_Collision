@@ -100,9 +100,18 @@ detect_pattern(cards, skip_clan_bomb=false) 判定优先级:
 
 ## 5. 牌权轮转规则
 
-顺时针轮转，N-1 人连续选择过时，牌权移交下一人。跳过的玩家抽 1 张牌。
+顺时针轮转（顺序牌翻转后为逆时针），N-1 人连续选择过时，牌权移交下一人。跳过的玩家抽 1 张牌。
 
 **补充规则：顺序反转方向**——打出「顺序」牌型后，出牌方向反转（顺时针↔逆时针交替）。
+
+**方向对所有换手生效，没有第二套顺序**：普通过牌轮转、**族炸接炸链的点名**、新一轮起手、
+顺序牌「下一名」目标，四处都读同一个 `direction_clockwise`
+（`GameManager._get_next_index_in_direction()`）。逆时针局里 P0 打族炸 → 先问 P3，再 P2、P1。
+
+> 历史 bug（2026-12-06 修）：接炸链曾写死 `(idx + 1) % n`，逆时针局一旦出了族炸，方向环 /
+> 状态栏已翻成「逆时针」、牌权却还在顺时针点名。标准局链短（接完就回炸弹主人），只错接炸那几手；
+> **骷髅炸金服无冷却、链几乎不断，整局牌序都是反的**。回归见
+> `tests/verify_sequence_lock.gd` 第七节（顺 / 逆两种方向 × 链首 / 链内逐位 / 换主人 / 3 人局）。
 
 ---
 
@@ -125,6 +134,8 @@ detect_pattern(cards, skip_clan_bomb=false) 判定优先级:
 **接炸中跳过现在也摸牌**：
 
 - 族炸接炸链中，选择跳过（不接炸）的玩家同样 **抽 1 张牌** 并标记 ⏸
+- 链中「下一位」与普通轮转**同方向**：逆时针局 P0 炸 → 问 P3 → P2 → P1（方向只有一个真源，
+  见 §5「方向对所有换手生效」）
 - 与正常跳过完全一致，包括 **上限弃牌规则** 的检查
 - 手牌达到上限时，不能直接跳过，必须进入弃牌模式（选择 1 张牌弃置）
 - 日志提示："XXX 不接炸，抽1张并跳过"
@@ -681,7 +692,12 @@ GameManager.init_game / init_tutorial
   `play_cards()` 只在 `player_index == sequence_constraint_target` 时校验
 - 罚抽：`GameManager.gd` 中的 `player_fail_sequence_constraint()` 在**被指定玩家**不满足约束时罚抽2张
 - UI 弹窗：`GameUI.gd` 中的 `_show_sequence_constraint_dialog()` 提供选择界面
-- 牌权轮转：`next_turn()` 和 `_get_next_index_in_direction()` 已支持方向切换
+- 牌权轮转：**所有换手都只走 `_get_next_index_in_direction()`** —— `next_turn()`、
+  `_intercept_next()`（族炸接炸链）、`_start_new_round()`（新一轮起手 / 跳过空手牌）、
+  `set_sequence_constraint()`（顺序牌目标）四处同源，没有第二套顺序。
+  接炸链早期写死 `(idx + 1) % n`（逆时针局整条链反向），2026-12-06 已修；
+  回归：`tests/verify_sequence_lock.gd` 第七节 `_test_chain_follows_direction()`
+  （顺 / 逆 × 链首 / 链内逐位 / 换主人 / 顺序牌翻转之后 / 3 人局 / 方向真源四角）
 - 回归测试：`tests/verify_sequence_lock.gd`（方向/target、别人不解除、族炸不解除、罚抽、快照字段）
 
 ### 16.3 允许卤族互化
