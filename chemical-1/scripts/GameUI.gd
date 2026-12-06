@@ -1956,6 +1956,13 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 # -------- 以下方法已搬进 scripts/ui/HandView.gd（Slice 2a 纯搬运，这里只留同名转发） --------
+# 旋转感知命中（§3.9-F2）：点先逆旋回该牌的未旋转坐标系，再交给 _card_*_rect 判
+func _card_local_point(mp: Vector2, btn: Button) -> Vector2:
+	return ui_hand._card_local_point(mp, btn)
+
+func _card_rect_has(btn: Button, mp: Vector2, rect: Rect2) -> bool:
+	return ui_hand._card_rect_has(btn, mp, rect)
+
 func _card_hover_rect(btn: Button) -> Rect2:
 	return ui_hand._card_hover_rect(btn)
 

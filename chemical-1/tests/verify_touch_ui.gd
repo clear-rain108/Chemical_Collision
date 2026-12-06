@@ -181,14 +181,22 @@ func _test_touch_hit_pad(scene) -> void:
 	if scene.hand_buttons.size() < 2:
 		_check(false, "触屏命中：手牌不足 2 张，无法验证缓冲")
 		return
-	var r: Rect2 = scene._card_hover_rect(scene.hand_buttons[0])
-	var outside: Vector2 = Vector2(r.position.x - 5.0, r.position.y + 40.0)
+	var b0: Button = scene.hand_buttons[0]
+	var r: Rect2 = scene._card_hover_rect(b0)
+	# 扇形（§3.9-F2）：命中按「旋转后的真几何」算，探针也得跟着旋 ——
+	# 直接用轴对齐矩形左外 5px 的点，会落进转出去的左上角里（牌确实画在那儿，本来就该命中）。
+	var base: Vector2 = b0.get_meta("base_pos", b0.position)
+	var pivot: Vector2 = base + Vector2(scene.CARD_W, scene.CARD_H) * 0.5
+	var deg: float = b0.rotation_degrees
+	var outside: Vector2 = pivot \
+		+ (Vector2(r.position.x - 5.0, r.position.y + 40.0) - pivot).rotated(deg_to_rad(deg))
 	scene._touch_ui = false
 	_check(scene._hit_card_at(outside) == -1, "桌面：牌外 5px 不算命中（严格几何）")
 	scene._touch_ui = true
 	_check(scene._hit_card_at(outside) == 0, "触屏：牌外 5px 兜底判给第 1 张（TOUCH_HIT_PAD=8）")
 
-	var inside: Vector2 = Vector2(r.position.x + 30.0, r.position.y + 60.0)
+	var inside: Vector2 = pivot \
+		+ (Vector2(r.position.x + 30.0, r.position.y + 60.0) - pivot).rotated(deg_to_rad(deg))
 	scene._touch_ui = false
 	var desktop_hit: int = scene._hit_card_at(inside)
 	scene._touch_ui = true

@@ -63,6 +63,7 @@ func _run():
 	await _test_case(scene, hc, 3, false)
 	_test_arc(scene, hc)
 	await _test_fan(scene, hc)
+	_test_fan_hit(scene, hc)
 
 	if fails == 0:
 		print("ALL HAND LAYOUT TESTS PASSED")
@@ -591,6 +592,116 @@ func _test_fan(scene, hc: Control) -> void:
 		"落下：转回扇形角度 %.1f°（实际 %.2f°）" % [want0, b0.rotation_degrees])
 	scene.set("_hover_idx", -1)
 	scene.hand_buttons = arr
+
+# ============================================================
+# ---------------- §3.9-F2：旋转后的命中判定 ----------------
+# ============================================================
+# 为什么需要它：Control 的命中区永远是轴对齐矩形，牌转 8° 后「看到的牌」与「判到的牌」
+# 两端各差 7.7px，相邻两张还会在窄缝里互相抢。做法是把点逆旋回该牌的未旋转坐标系，
+# 再交给原来那套 Rect2（见 HandView._card_local_point）—— 这里验证它和绘制真的对齐：
+#   ①牌心是不动点；②0° 恒等；③画到的角判得到、空白判不到；④5×5 采样正/逆互逆；
+#   ⑤命中链（_hover_hit_index）给的是同一张；⑥拖出来的幽灵牌摆正；⑦入场收尾把角度钉回真值。
+func _test_fan_hit(scene, hc: Control) -> void:
+	var arr: Array = scene.hand_buttons
+	if arr.size() != 9:
+		_check(false, "F2 前置：手上有 9 张已布局的牌（实际 %d）" % arr.size())
+		return
+	var cw: float = float(scene.CARD_W)
+	var ch: float = float(scene.CARD_H)
+	var max_deg: float = float(scene.HAND_FAN_MAX_DEG)
+
+	# 1) 牌心是不动点：绕中心转，中心逆旋后当然还是中心
+	var center_ok := true
+	for i in range(9):
+		var b: Button = arr[i]
+		var c: Vector2 = b.get_meta("base_pos") + Vector2(cw, ch) * 0.5
+		var pc: Vector2 = scene.call("_card_local_point", c, b)
+		if (pc - c).length() > 0.01:
+			center_ok = false
+	_check(center_ok, "逆旋：牌心是不动点（9 张逐张，含 0° 的正中那张）")
+
+	# 2) 0° 恒等：正中那张不做任何三角函数（abs(deg) < 0.01 的短路分支）
+	var mid: Button = arr[4]
+	_check(absf(mid.rotation_degrees) < 0.01, "9 张正中那张确实 0°（下面几条才有意义）")
+	var id_ok := true
+	for d in [Vector2(6, 6), Vector2(cw - 6, 6), Vector2(6, ch - 6), Vector2(cw - 6, ch - 6)]:
+		var q: Vector2 = mid.get_meta("base_pos") + d
+		var pq: Vector2 = scene.call("_card_local_point", q, mid)
+		if (pq - q).length() > 0.0001:
+			id_ok = false
+	_check(id_ok, "逆旋：0° 的牌恒等（不白算三角函数）")
+
+	# 3) 左端那张（−8°）：真正画到的角归自己，轴对齐矩形却判不到
+	var b0: Button = arr[0]
+	var base0: Vector2 = b0.get_meta("base_pos")
+	var pivot0: Vector2 = base0 + Vector2(cw, ch) * 0.5
+	var body: Rect2 = Rect2(base0, Vector2(cw, ch))
+	_check(absf(b0.rotation_degrees + max_deg) < 0.01,
+		"左端那张 = −%.0f°（拿最外侧做极端用例）" % max_deg)
+	# 未旋转坐标系的左上角 → 按这张牌的角度正向旋到容器坐标系 = 它真正画到的那个角
+	var corner: Vector2 = pivot0 + (body.position - pivot0).rotated(deg_to_rad(b0.rotation_degrees))
+	_check(bool(scene.call("_card_rect_has", b0, corner, body)),
+		"逆旋命中：牌真正画到的角（%.1f, %.1f）判给自己" % [corner.x, corner.y])
+	var hover0: Rect2 = scene.call("_card_hover_rect", b0)
+	_check(not hover0.has_point(corner),
+		"轴对齐矩形判不到那个角（横差 %.1fpx —— F1 遗留的那 7.7px）"
+			% (hover0.position.x - corner.x))
+	# 反例：旋转外包框里那块「其实没画牌」的空白，不该再抢命中
+	var rr: float = deg_to_rad(absf(b0.rotation_degrees))
+	var hw: float = (cw * cos(rr) + ch * sin(rr)) * 0.5
+	var hh: float = (cw * sin(rr) + ch * cos(rr)) * 0.5
+	var aabb := Rect2(pivot0 - Vector2(hw, hh), Vector2(hw, hh) * 2.0)
+	var blank: Vector2 = pivot0 + Vector2(53.0, 0.0)
+	_check(aabb.has_point(blank) and not bool(scene.call("_card_rect_has", b0, blank, body)),
+		"逆旋命中：旋转外包框里那块没画牌的空白不归它（否则悬停会飘到牌外）")
+	_check(not bool(scene.call("_card_rect_has", b0, pivot0, Rect2())),
+		"空矩形永不命中（无效按钮的哨兵值）")
+
+	# 4) 正/逆互逆：牌内 5×5 采样点正向旋出去，必须仍判给自己
+	var inv_ok := true
+	for i in range(9):
+		var b: Button = arr[i]
+		var base: Vector2 = b.get_meta("base_pos")
+		var c: Vector2 = base + Vector2(cw, ch) * 0.5
+		for sx in range(5):
+			for sy in range(5):
+				var local: Vector2 = base + Vector2(cw * (0.1 + 0.2 * float(sx)), ch * (0.1 + 0.2 * float(sy)))
+				var p: Vector2 = c + (local - c).rotated(deg_to_rad(b.rotation_degrees))
+				if not bool(scene.call("_card_rect_has", b, p, Rect2(base, Vector2(cw, ch)))):
+					inv_ok = false
+					print("  · #%d 采样 (%d,%d) 判丢" % [i, sx, sy])
+	_check(inv_ok, "逆旋：牌内 5×5 采样正向旋出后仍判给自己（正/逆互逆，225 点）")
+
+	# 5) 命中链一致：核心区条带（左边 10px）旋出去后，_hover_hit_index 给的还是这一张
+	var chain_ok := true
+	for i in range(9):
+		var b: Button = arr[i]
+		var base: Vector2 = b.get_meta("base_pos")
+		var c: Vector2 = base + Vector2(cw, ch) * 0.5
+		var local: Vector2 = base + Vector2(10.0, ch * 0.5)
+		var p: Vector2 = c + (local - c).rotated(deg_to_rad(b.rotation_degrees))
+		var hit: int = scene.call("_hover_hit_index", p)
+		if hit != i:
+			chain_ok = false
+			print("  · #%d 核心区条带被判给 %d" % [i, hit])
+	_check(chain_ok, "命中链：每张牌的核心条带仍判给它自己（旋转后不串位）")
+
+	# 6) 拖动幽灵牌：复制会把 ±8° 一起带过来，跟手的牌必须摆正
+	var ghost = scene.call("_make_drag_ghost", b0, 0.7)
+	_check(ghost != null and absf(ghost.rotation_degrees) < 0.01,
+		"拖拽幽灵牌摆正 0°（源牌 %.0f°，否则跟手时像卡在牌缝里）" % b0.rotation_degrees)
+	if ghost != null:
+		ghost.queue_free()
+
+	# 7) 入场收尾：把角度钉回布局真值（补间被重排掐断时不会停在 0°~8° 中间）
+	var b1: Button = arr[1]
+	var want1: float = float(b1.get_meta("fan_deg", 0.0))
+	b1.rotation_degrees = 0.0
+	scene.call("_snap_card_position", b1, b1.get_meta("base_pos"))
+	_check(absf(b1.rotation_degrees - want1) < 0.01,
+		"入场收尾：rotation 钉回静止角度 %.1f°（实际 %.2f°）" % [want1, b1.rotation_degrees])
+
+
 
 
 

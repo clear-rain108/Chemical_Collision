@@ -191,11 +191,16 @@ func _animate_new_hand_cards() -> void:
 			old.kill()
 		b.position = base_pos + Vector2(0, -_ui.DEAL_IN_DROP)
 		b.modulate = Color(1, 1, 1, 0.0)
+		# 扇形（§3.9-F2）：新牌从「摆正」落进扇形 —— 直接带着 ±8° 从上方掉下来，
+		# 看着像被风吹歪；从 0° 转到静止角度，落地那一下才和整排咬合。
+		var fan_deg: float = float(b.get_meta("fan_deg", 0.0))
+		b.rotation_degrees = 0.0
 		var tw: Tween = _ui.create_tween()
 		tw.set_parallel(true)
 		tw.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		var delay: float = _ui.DEAL_IN_STAGGER * float(order)
 		tw.tween_property(b, "position", base_pos, _ui.DEAL_IN_MS / 1000.0).set_delay(delay)
+		tw.tween_property(b, "rotation_degrees", fan_deg, _ui.DEAL_IN_MS / 1000.0).set_delay(delay)
 		# 透明度比位移先走完（0.7 倍时长）：牌落到位时已经实心，不会有「落定才显形」的断层
 		tw.tween_property(b, "modulate:a", 1.0, _ui.DEAL_IN_MS / 1000.0 * 0.7).set_delay(delay)
 		tw.chain().tween_callback(func(): _ui._snap_card_position(b, base_pos))
@@ -213,3 +218,8 @@ func _snap_card_position(btn: Control, to_pos: Vector2) -> void:
 	if btn == null or not is_instance_valid(btn):
 		return
 	btn.position = to_pos
+	# 扇形（§3.9-F2）：角度也钉回布局真值。入场途中若被重排 / 悬停掐断补间，
+	# rotation 会停在 0°~静止角之间（悬停那张除外：它此刻本来就该是 0°）。
+	if btn.has_meta("fan_deg") and int(btn.get_meta("hand_idx", -1)) != _ui._hover_idx:
+		_ui._kill_rot_tween(btn)
+		btn.rotation_degrees = float(btn.get_meta("fan_deg", 0.0))

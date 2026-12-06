@@ -652,6 +652,10 @@ func _make_drag_ghost(src: Button, alpha: float) -> Control:
 	ghost.z_index = _ui.Z_DRAG
 	ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ghost.modulate = Color(1, 1, 1, alpha)
+	# 扇形（§3.9-F2）：拖出来就是「拿在手里」，跟着鼠标的牌要摆正 ——
+	# 复制会把源牌 ±8° 的角度一起带过来，歪着跟手看着像卡在缝里。
+	# 摆正后 position 也回到轴对齐语义：_drag_grab = 鼠标 − base_pos 直接就是抓点偏移。
+	ghost.rotation_degrees = 0.0
 	_ui.hand_container.add_child(ghost)
 	return ghost
 
@@ -795,6 +799,32 @@ func _cancel_drag() -> void:
 
 
 # -------- 搬运自 scripts/GameUI.gd 第 4978-5727 行 --------
+# -------- 旋转感知命中（§3.9-F2） --------
+# Control 的命中区永远是轴对齐矩形，而扇形把牌转出去 ±8°：两端「看到的牌」与「判到的牌」
+# 各差 7.7px（95×118 转 8° 的解析外扩），相邻两张还会在窄缝里互相抢。
+# 这里把鼠标点按「这张牌静止时的中心」逆旋回未旋转坐标系，再交给原本那套 Rect2 ——
+# 等价于判斜矩形，但不引入多边形 / SAT，也不用改 _card_hover_rect 这些几何真源
+#（命中滞回、拖拽槽位、教程高亮全都按它们算）。
+# 旋转中心用 base_pos + size/2（= 布局里写的 pivot_offset）：与 rect 的锚点同源，
+# 牌正抬到一半（补间中途）时也不会算飘。
+func _card_local_point(mp: Vector2, btn: Button) -> Vector2:
+	if not is_instance_valid(btn):
+		return mp
+	var deg: float = btn.rotation_degrees
+	if absf(deg) < 0.01:
+		return mp
+	var base: Vector2 = btn.get_meta("base_pos", btn.position)
+	var c: Vector2 = base + Vector2(_ui.CARD_W, _ui.CARD_H) * 0.5
+	return c + (mp - c).rotated(-deg_to_rad(deg))
+
+
+# 命中：rect 是「未旋转坐标系」里的矩形（_card_*_rect 的返回值），点先逆旋进来再判
+func _card_rect_has(btn: Button, mp: Vector2, rect: Rect2) -> bool:
+	if rect.size == Vector2.ZERO:
+		return false
+	return rect.has_point(_card_local_point(mp, btn))
+
+
 # 命中区 = 静止位置 ∪ 抬起位置（上扩 HOVER_LIFT）：上浮后的区域仍归属该牌
 func _card_hover_rect(btn: Button) -> Rect2:
 	var base: Vector2 = btn.get_meta("base_pos", btn.position)
@@ -829,7 +859,7 @@ func _hover_hit_index(mp: Vector2) -> int:
 	for i in range(_ui.hand_buttons.size()):
 		var b = _ui.hand_buttons[i]
 		if not is_instance_valid(b): continue
-		if _ui._card_hover_rect(b).has_point(mp):
+		if _ui._card_rect_has(b, mp, _ui._card_hover_rect(b)):
 			hit = i
 	return hit
 
@@ -842,7 +872,7 @@ func _hover_hit_index(mp: Vector2) -> int:
 func _hit_card_at(mp: Vector2) -> int:
 	if _ui._hover_idx >= 0 and _ui._hover_idx < _ui.hand_buttons.size():
 		var cur = _ui.hand_buttons[_ui._hover_idx]
-		if is_instance_valid(cur) and _ui._card_raised_rect(cur).has_point(mp):
+		if is_instance_valid(cur) and _ui._card_rect_has(cur, mp, _ui._card_raised_rect(cur)):
 			return _ui._hover_idx
 	var hit: int = _ui._hover_hit_index(mp)
 	# 触屏档（C）：手指比鼠标粗，落点常压在牌边缘外 3~6px 或牌缝里，
@@ -859,7 +889,7 @@ func _hover_hit_index_padded(mp: Vector2, pad: float) -> int:
 	for i in range(_ui.hand_buttons.size()):
 		var b = _ui.hand_buttons[i]
 		if not is_instance_valid(b): continue
-		if _ui._card_hover_rect(b).grow(pad).has_point(mp):
+		if _ui._card_rect_has(b, mp, _ui._card_hover_rect(b).grow(pad)):
 			hit = i
 	return hit
 
@@ -947,11 +977,12 @@ func _update_hover_at(mp: Vector2) -> void:
 	#    否则鼠标沿顶栏滑过时会不断判给被压住的后一张，形成来回跳
 	if _ui._hover_idx >= 0 and _ui._hover_idx < _ui.hand_buttons.size():
 		var cur = _ui.hand_buttons[_ui._hover_idx]
-		if is_instance_valid(cur) and _ui._card_raised_rect(cur).has_point(mp):
+		if is_instance_valid(cur) and _ui._card_rect_has(cur, mp, _ui._card_raised_rect(cur)):
 			_ui._hover_pending_idx = -1
 			return
 	# 2) 仍在当前牌核心区内（哪怕别的牌也命中）= 保持，重叠窄条处不回跳
-	if _ui._hover_idx >= 0 and _ui._card_core_rect(_ui._hover_idx).has_point(mp):
+	if _ui._hover_idx >= 0 and _ui._hover_idx < _ui.hand_buttons.size() \
+			and _ui._card_rect_has(_ui.hand_buttons[_ui._hover_idx], mp, _ui._card_core_rect(_ui._hover_idx)):
 		_ui._hover_pending_idx = -1
 		return
 	var hit = _ui._hover_hit_index(mp)
@@ -961,7 +992,7 @@ func _update_hover_at(mp: Vector2) -> void:
 	# 3) 分级稳定时间：命中某张牌 60ms（跟手）；
 	#    仍在容器内但不在任何牌上（牌列下方）140ms，避免底边轻微抖动就落牌
 	var delay = _ui.HOVER_LEAVE_DELAY_MS
-	if hit >= 0 and _ui._card_core_rect(hit).has_point(mp):
+	if hit >= 0 and _ui._card_rect_has(_ui.hand_buttons[hit], mp, _ui._card_core_rect(hit)):
 		delay = _ui.HOVER_SWITCH_DELAY_MS
 	if hit != _ui._hover_pending_idx:
 		_ui._hover_pending_idx = hit
