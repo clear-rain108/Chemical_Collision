@@ -8,6 +8,7 @@
 #   3) 箭头：顺时针时右极点朝下、左极点朝上；逆时针整支反转
 #   4) 节点：DirectionRing 是 GamePage 的子节点、不吃点击、树序在牌桌框之上 / ContentLayer 之下
 #   5) 方向反转（方向反转牌）后：环 ↔ 状态栏文字同源同步变色
+#   5b) 反转过渡（§E2）：方向 / 状态栏立即生效，环色与箭头亮度 420ms 渐变，隐藏时不推进
 #   6) 流动（§3.6-b）：tick 相位推进 / 360° 回绕 / 逆时针反向 / 隐藏时不推进 / 相位真的进了虚线
 #   7) 教程文本占用同一块区域时环让位（不叠字）
 #
@@ -16,6 +17,7 @@
 extends SceneTree
 
 const LayoutScript = preload("res://scripts/ui/Layout.gd")
+const RingScript = preload("res://scripts/ui/DirectionRing.gd")
 
 var fails: int = 0
 var scene = null
@@ -48,6 +50,7 @@ func _run():
 	_test_arrows()
 	_test_node()
 	await _test_direction_flip()
+	await _test_flip_mix()
 	_test_flow()
 	_test_tutorial_yield()
 
@@ -232,6 +235,52 @@ func _test_direction_flip() -> void:
 	scene.call("_update_direction_ring")
 	scene.call("_update_status_bar")
 
+
+# ---------------- 5b. 方向反转的颜色过渡（出牌反馈 §E2） ----------------
+# 口径：方向本身仍然「立刻」生效（相位符号、状态栏文字、is_clockwise 都是瞬时的），
+# 只有「环的颜色 + 箭头亮」走 420ms 过渡 —— 信息优先，动画只是修辞。
+func _test_flip_mix() -> void:
+	var ring = scene.ui_ring
+	var gm = scene.game_manager
+	ring.tick(0.5)   # 上一组复位到顺时针时触发的过渡先跑完
+	_check(not ring.is_flipping(), "同向刷新后不处于过渡态")
+	_check(_approx(ring.mix(), 0.0, 0.01), "顺时针落位 mix = 0（实际 %.2f）" % ring.mix())
+	_check(ring.ring_color().is_equal_approx(RingScript.RING_COLOR_CW), "顺时针环色 = 顺时针色")
+
+	# 反转：refresh 之后立刻进过渡，但颜色还没跳过去
+	gm.direction_clockwise = false
+	scene.call("_update_direction_ring")
+	_check(not ring.is_clockwise(), "反转后方向立即生效（信息优先）")
+	_check(ring.is_flipping(), "反转后进入过渡态")
+	_check(_approx(ring.mix(), 0.0, 0.01), "反转首帧颜色不瞬跳（mix 仍 ≈ 0，实际 %.2f）" % ring.mix())
+	_check(ring.status_color(gm).is_equal_approx(RingScript.RING_COLOR_CCW),
+		"状态栏颜色立刻变橙（不等过渡）")
+
+	# 过渡中：mix 介于两端；420ms 后收敛
+	ring.tick(0.21)
+	var mid: float = ring.mix()
+	_check(mid > 0.05 and mid < 0.95, "过渡中点颜色介于两端之间（mix=%.2f）" % mid)
+	ring.tick(0.21)
+	_check(_approx(ring.mix(), 1.0, 0.01), "420ms 后收敛到逆时针色（mix=%.2f）" % ring.mix())
+	_check(not ring.is_flipping(), "收敛后退出过渡态")
+	_check(ring.ring_color().is_equal_approx(RingScript.RING_COLOR_CCW), "收敛后环色 = 逆时针色")
+
+	# 同向刷新不重启过渡
+	scene.call("_update_direction_ring")
+	_check(not ring.is_flipping(), "同向刷新不重启过渡")
+
+	# 环隐藏（教程让位 / 非游戏页）时 tick 不推进过渡：省掉看不见的动画
+	gm.direction_clockwise = true
+	scene.call("_update_direction_ring")
+	_check(ring.is_flipping(), "切回顺时针也走过渡（不是只单向渐变）")
+	var before: float = ring.mix()
+	ring.node.visible = false
+	ring.tick(1.0)
+	_check(ring.is_flipping() and _approx(ring.mix(), before, 0.001),
+		"环隐藏时过渡不推进（mix 保持 %.2f）" % ring.mix())
+	ring.node.visible = true
+	ring.tick(0.5)
+	_check(_approx(ring.mix(), 0.0, 0.01), "复出后继续推进并收敛到顺时针色（mix=%.2f）" % ring.mix())
 
 # ---------------- 6. 流动（§3.6-b） ----------------
 func _test_flow() -> void:

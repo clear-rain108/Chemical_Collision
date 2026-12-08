@@ -37,6 +37,30 @@ func _animate_mini_card_in(btn: Control, i: int) -> void:
 	btn.set_meta("mini_in_tween", tw)
 
 
+# ---- 气态单质入场（出牌反馈 §E3）----
+# 上浮 6px：小卡高 90px，6px 刚好「看得出在飘」而不会顶到槽位上沿。
+const GAS_BOB_PX := 6.0
+
+
+# 与普通小卡同样的 0.9 → 1.0 + 淡入，额外加一个「浮起来一点」的正弦位移。
+# 位移必须自己收回：position 是布局真值（槽位断言 / 飞牌落点都按它算），
+# 所以 p=0 与 p=1 处偏移都是 0，且收尾再补一次精确赋值。
+func _animate_gas_card_in(btn: Control, i: int) -> void:
+	if btn == null or not is_instance_valid(btn):
+		return
+	_animate_mini_card_in(btn, i)
+	var slot: Vector2 = btn.position
+	var old = btn.get_meta("gas_bob_tween", false)
+	if old is Tween and old.is_valid():
+		old.kill()
+	var tw: Tween = _ui.create_tween()
+	tw.tween_method(
+		func(p: float): btn.position = slot + Vector2(0.0, -GAS_BOB_PX * sin(PI * p)),
+		0.0, 1.0, _ui.MINI_CARD_IN_MS / 1000.0).set_delay(_ui.MINI_CARD_IN_STAGGER * float(i))
+	tw.tween_callback(func(): btn.position = slot)
+	btn.set_meta("gas_bob_tween", tw)
+
+
 # ============================================================
 # 出牌 / 弃牌 / 抽牌（A3）
 # ============================================================

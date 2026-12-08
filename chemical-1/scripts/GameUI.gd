@@ -58,6 +58,8 @@ const VoteUIScript = preload("res://scripts/ui/VoteUI.gd")
 # 音频层（D25）：纯表现层，只被 UI 调；引擎层不出现任何音频符号
 const SfxScript = preload("res://scripts/ui/Sfx.gd")
 const AudioPageScript = preload("res://scripts/pages/AudioPage.gd")
+# 屏幕级反馈（出牌反馈 §E1）：族炸整页位移 + 移动端振动；纯表现层，可与音效分开关
+const ScreenFxScript = preload("res://scripts/ui/ScreenFx.gd")
 
 # 模块实例：_init 里创建（见下方 _init 的注释）。
 # 命名避开 Control 自带的 theme / 已用的 toast_layer，统一 ui_ 前缀。
@@ -88,6 +90,7 @@ var ui_room = null                       # 房间页（建房 / 加入 / 座位�
 var ui_vote = null                       # 化合物质疑投票遮罩（D22 联机；单机恒不开）
 var ui_sfx = null                        # 音频层（D25：总线 / 播放器 / 音量静音 / 事件音效）
 var ui_audio = null                      # 音效小页（D25：开始页「音效 ▸」）
+var ui_fx = null                         # 屏幕级反馈（族炸整页位移 + 移动端振动）
 
 # ============================================================
 # 一、页面引用
@@ -302,6 +305,15 @@ static func net_trace_requested(args: Array) -> bool:
 	return false
 
 
+# 屏幕反馈开关（--no-shake）：只关「整页位移 / 振动」，音效与规则完全不受影响。
+# 单独成函数而不是读全局标志：测试可以直接喂参数，不用重启进程（与 --net-trace 同款）。
+static func no_shake_requested(args: Array) -> bool:
+	for raw in args:
+		if String(raw) == "--no-shake":
+			return true
+	return false
+
+
 
 # ---- GamePage 内的 CanvasItem 层级 ----
 # z_index 优先于树顺序：运行时新增的浮层必须挂进对应层容器，
@@ -456,6 +468,7 @@ func _init() -> void:
 	ui_vote = VoteUIScript.new(self)
 	ui_sfx = SfxScript.new(self)
 	ui_audio = AudioPageScript.new(self)
+	ui_fx = ScreenFxScript.new(self)
 
 
 # ============================================================
@@ -476,6 +489,8 @@ func _ready() -> void:
 	# 音频（D25）：必须在任何页面构建 / 首次点按之前就绪 ——
 	# 总线、播放器、user://settings.cfg 里的音量与静音都在 setup() 里落地。
 	ui_sfx.setup()
+	# 屏幕级反馈默认开；--no-shake 时只静掉位移与振动，音效照旧（录屏 / 无障碍）
+	ui_fx.set_enabled(not no_shake_requested(touch_profile_args()))
 	_ensure_page_backdrop()   # 必须先于任何页面淡入，否则第一帧会闪出窗口清屏色
 	_setup_pages()
 	_show_start_page()
@@ -695,6 +710,8 @@ func _fade_in_page(page) -> void:
 
 
 func _show_start_page() -> void:
+	# 回主页前先归零：抖到一半被切页时，残留的 position 会让主页整体偏移
+	ui_fx.reset()
 	ui_router._show_start_page()
 
 # -------- 以下方法已搬进 scripts/pages/HelpPage.gd（Slice 4d 纯搬运，这里只留同名转发） --------
@@ -978,6 +995,10 @@ func _play_pattern_sound() -> void:
 	var pat: int = game_manager.get_table_pattern()
 	if pat == CardPatternsScript.CardPattern.CLAN_BOMB:
 		ui_sfx.play_blast()
+		# 族炸的手感一半在声音、一半在画面：整页抖一下 + 真机短振。
+		# 放在这里（音效收口处）而不是各个出牌分支，玩家 / 单机 AI / 联机三路自动同源。
+		ui_fx.shake()
+		ui_fx.vibrate()
 	elif pat == CardPatternsScript.CardPattern.COMPOUND:
 		ui_sfx.play_compound()
 
@@ -1486,6 +1507,11 @@ func _set_table_sub_text(txt: String, pat: int = -1) -> void:
 # -------- 以下方法已搬进 scripts/ui/CardMotion.gd（Slice 2a 纯搬运，这里只留同名转发） --------
 func _animate_mini_card_in(btn: Control, i: int) -> void:
 	ui_motion._animate_mini_card_in(btn, i)
+
+
+# 气态单质入场（§E3）：普通入场 + 6px 上浮，收尾把 position 还原到槽位
+func _animate_gas_card_in(btn: Control, i: int) -> void:
+	ui_motion._animate_gas_card_in(btn, i)
 
 func _make_fly_ghost(btn: Control) -> Control:
 	return ui_motion._make_fly_ghost(btn)

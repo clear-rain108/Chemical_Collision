@@ -15,6 +15,15 @@ extends RefCounted
 # 几何唯一真源（无依赖，preload 不成环）
 const LAYOUT = preload("res://scripts/ui/Layout.gd")
 const TableInnerScript = preload("res://scripts/ui/TableInner.gd")
+# 气态判定读 CardData 的 FORM_GAS 常量，不在这里另抄一份「气体」字符串
+const CardDataScript = preload("res://scripts/CardData.gd")
+
+# ---- 气态单质升空（出牌反馈 §E3）----
+# 110px ≈ 一格小卡高：够看清「它往上飘走了」，又不至于飘进席位卡带里。
+const GAS_RISE_PX := 110.0
+const GAS_RISE_MS := 700
+# 多张气态牌同帧离场时左右交替偏 10px，读起来是「散开」而不是整排平移。
+const GAS_DRIFT_PX := 10.0
 
 var _ui = null
 var board = null          # TableInner：底板内层虚线框 + 周期表网格（纯绘制）
@@ -529,6 +538,9 @@ func _update_table_label() -> void:
 			for i in range(cards.size()):
 				_ui.table_card_buttons[i].position = slot_rects[i].position
 			return
+		# 换桌之前先让气态牌升空（§E3）：清桌那一刻牌型与小卡都会没，
+		# 动效必须在 _clear_mini_cards() 之前用副本接管
+		_retire_gas_mini_cards()
 		_clear_mini_cards()
 		for i in range(cards.size()):
 			var cv = null
@@ -536,11 +548,20 @@ func _update_table_label() -> void:
 				cv = card_valences[i]
 			var mini_btn = _ui._build_mini_card_button(cards[i], cv)
 			mini_btn.position = slot_rects[i].position
+			# 牌型刻在节点上：小卡被清掉那一刻，game_manager 的桌面牌型通常已经重置，
+			# 离场动效只能读节点自己的记录（§E3）
+			mini_btn.set_meta("table_pattern", pat)
 			_ui._layer(0).add_child(mini_btn)
 			_ui.table_card_buttons.append(mini_btn)
 			if replay:
-				_ui._animate_mini_card_in(mini_btn, i)
+				# 气态单质额外带上浮，入场就能看出「这张是气体」
+				if _is_gas_card(cards[i]):
+					_ui._animate_gas_card_in(mini_btn, i)
+				else:
+					_ui._animate_mini_card_in(mini_btn, i)
 	else:
+		# 桌面被清空（收牌 / 新一轮）：同样是离场，气态牌照升
+		_retire_gas_mini_cards()
 		_clear_mini_cards()
 		_ui._table_sig = ""
 		# 空桌：副标题整行清空（§3.7 —— 原来那句「桌面: 空」已经没有了；
@@ -597,11 +618,72 @@ func _reuse_mini_cards(n: int) -> bool:
 	return true
 
 
+# ============================================================
+# 气态单质升空（出牌反馈 §E3）
+# ============================================================
+# 为什么只动「离场」：气态是单质的物理形态（H₂ / O₂ / N₂ / Cl₂ / 稀有气体…），
+# 它压不住桌面上别的牌 —— 小卡被换掉 / 清空时让它飘走，天然解释了「气没了」。
+# 入场只加 6px 上浮（CardMotion._animate_gas_card_in），两个方向都不改布局真值：
+# 动画结束位置必须回到 Layout.table_slot_rects() 那一格。
+func _is_gas_card(card) -> bool:
+	return card != null and String(card.single_form) == CardDataScript.FORM_GAS
+
+
+# 清桌 / 换桌之前的「气态离场」：只对气态单质生效，其余牌照旧直接消失。
+# 必须在 _clear_mini_cards() 之前调用 —— 之后按钮已经 queue_free，拿不到位置。
+func _retire_gas_mini_cards() -> void:
+	if _ui.table_card_buttons.is_empty():
+		return
+	for i in range(_ui.table_card_buttons.size()):
+		var btn = _ui.table_card_buttons[i]
+		if not is_instance_valid(btn) or btn.is_queued_for_deletion() or not btn.visible:
+			continue
+		if not _is_gas_card(btn.get_meta("card", null)):
+			continue
+		_float_gas_ghost(btn, i)
+
+
+# 副本升空：duplicate 挂在 layer 0（不随 table_card_buttons 清空而消失），
+# 原按钮立刻隐藏，避免同一帧看到「两张一样的牌」。
+func _float_gas_ghost(btn: Control, i: int) -> void:
+	var ghost := btn.duplicate() as Control
+	if ghost == null:
+		return
+	ghost.name = "GasRiseGhost"
+	ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# 只升空、不缩放：缩放会让牌面变形，读起来像「另一张牌」
+	ghost.scale = Vector2.ONE
+	_ui._layer(0).add_child(ghost)
+	ghost.global_position = btn.global_position
+	ghost.modulate = btn.modulate
+	btn.visible = false
+	var drift: float = -GAS_DRIFT_PX if i % 2 == 0 else GAS_DRIFT_PX
+	var dur: float = float(GAS_RISE_MS) / 1000.0
+	var to: Vector2 = ghost.global_position + Vector2(drift, -GAS_RISE_PX)
+	var tw: Tween = _ui.create_tween()
+	tw.set_parallel(true)
+	tw.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(ghost, "global_position", to, dur)
+	tw.tween_property(ghost, "modulate:a", 0.0, dur)
+	tw.chain().tween_callback(ghost.queue_free)
+	ghost.set_meta("gas_rise_tween", tw)
+
+
 # 清空只做 queue_free：同一帧里新按钮照常 add_child（行数计算会跳过待删节点），
 # 与旧实现的时序完全一致，调用方无须关心帧边界。
 func _clear_mini_cards() -> void:
 	for btn in _ui.table_card_buttons:
 		if is_instance_valid(btn) and not btn.is_queued_for_deletion():
+			_kill_card_tweens(btn)
 			btn.queue_free()
 	_ui.table_card_buttons.clear()
+
+
+# 小卡被清掉前必须先停掉挂在它身上的补间：Tween 只持有对象引用，
+# 对象 queue_free 之后它下一帧照样写 position（报 "Lambda capture … was freed" 并刷错误）。
+func _kill_card_tweens(btn) -> void:
+	for key in ["gas_bob_tween", "mini_in_tween"]:
+		var tw = btn.get_meta(key, false)
+		if tw is Tween and tw.is_valid():
+			tw.kill()
 

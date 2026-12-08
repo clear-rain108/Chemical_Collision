@@ -40,6 +40,11 @@ const RING_ARROW_PULSE := 0.25           # 箭头亮度呼吸幅度（0.75 .. 1.
 # 呼吸周期单独计时：以前是 sin(相位 × 2)，相位一降速呼吸就跟着从 3.3s 拖到 6.9s，
 # 箭头会「僵」在那儿；现在它按自己的秒表走，与转速无关（§3.7）。
 const RING_ARROW_PERIOD := 3.4           # 箭头亮度一轮呼吸的秒数
+# ---- 方向反转过渡（出牌反馈 §E2）----
+# 以前方向反转是「啪」一下整环换色 + 箭头瞬间掉头，读起来像闪了一下；
+# 现在颜色与箭头用 420ms 交叉过渡，相位符号仍然立刻反号（信息优先，动画只是修辞）。
+const RING_FLIP_MS := 420.0
+const RING_FLIP_MIN := 0.12              # 翻转中段箭头最低亮度（0.12 ≈ 快看不见）
 
 var _ui = null
 var node: Control = null
@@ -47,6 +52,10 @@ var _clockwise: bool = true
 var _phase: float = 0.0                  # 流动相位（度，始终 0..360；纯渲染量）
 var _elapsed: float = 0.0                # 箭头呼吸的独立计时（秒，只增不回绕）
 var _sig: String = ""                    # 上次画的方向（同向不重画）
+var _inited: bool = false                # 是否已经画过一次（首帧不播「反转」过渡）
+var _mix: float = 0.0                    # 环色混合：0 = 顺时针蓝，1 = 逆时针橙
+var _flip_from: float = 0.0              # 本次过渡的起点混合值
+var _flip_t: float = 1.0                 # 过渡进度 0..1（1 = 已收敛）
 
 
 func _init(ui) -> void:
@@ -94,7 +103,20 @@ func refresh() -> void:
 	if sig == _sig:
 		return
 	_sig = sig
+	var first: bool = not _inited
+	var dir_changed: bool = _inited and cw != _clockwise
+	_inited = true
 	_clockwise = cw
+	if first or not dir_changed:
+		# 首次建环 / 只是教程让位后复出：直接落位，不播「反转」动画
+		# （开局先翻一下会让人以为方向被谁改了）
+		_mix = 0.0 if cw else 1.0
+		_flip_from = _mix
+		_flip_t = 1.0
+	else:
+		# 方向真反转：颜色与箭头渐变过去；相位符号仍立刻反号（信息优先）
+		_flip_from = _mix
+		_flip_t = 0.0
 	node.queue_redraw()
 
 
@@ -107,7 +129,17 @@ func tick(delta: float) -> void:
 	var dir: float = 1.0 if _clockwise else -1.0
 	_phase = fposmod(_phase + delta * RING_FLOW_DEG_PER_SEC * dir, 360.0)
 	_elapsed = maxf(0.0, _elapsed + delta)
+	# 反转过渡：只推进颜色 / 箭头亮度，不碰相位（相位跟着方向立即反号）
+	if _flip_t < 1.0:
+		_flip_t = minf(1.0, _flip_t + delta * 1000.0 / RING_FLIP_MS)
+		_mix = lerpf(_flip_from, 0.0 if _clockwise else 1.0, _smoothstep(_flip_t))
 	node.queue_redraw()
+
+
+# 平滑起停（smoothstep）：线性插值在两端会有「顿一下」的观感
+func _smoothstep(x: float) -> float:
+	var t: float = clampf(x, 0.0, 1.0)
+	return t * t * (3.0 - 2.0 * t)
 
 
 # 测试用：当前相位（0..360）
@@ -162,6 +194,21 @@ func is_clockwise() -> bool:
 	return _clockwise
 
 
+# 环当前颜色（0 = 顺时针蓝 → 1 = 逆时针橙；过渡中取中间值）。
+# 状态栏那行字仍然用 status_color() 立刻换色 —— 信息优先，动画只是修辞。
+func ring_color() -> Color:
+	return RING_COLOR_CW.lerp(RING_COLOR_CCW, _mix)
+
+
+# 测试用：颜色混合值（0 / 1 = 已落位，中间 = 正在过渡）
+func mix() -> float:
+	return _mix
+
+
+func is_flipping() -> bool:
+	return _flip_t < 1.0
+
+
 func _direction_of(gm) -> bool:
 	if gm == null:
 		return true
@@ -172,7 +219,7 @@ func _direction_of(gm) -> bool:
 func _on_draw() -> void:
 	if node == null or not is_instance_valid(node):
 		return
-	var col: Color = RING_COLOR_CW if _clockwise else RING_COLOR_CCW
+	var col: Color = ring_color()
 	var origin: Vector2 = node.position
 	# 虚线整体按相位旋转 —— 相位一动，整圈虚线就在往前爬
 	for span in LayoutScript.ring_dash_spans(RING_DASH_COUNT, 0.55, _phase):
@@ -189,12 +236,14 @@ func _on_draw() -> void:
 	# 箭头亮度呼吸（每 RING_ARROW_PERIOD = 3.4s 一轮）：让「方向」这一层的注意力略高于虚线。
 	# 周期走自己的秒表，不跟相位绑 —— 相位降速后呼吸仍是 3.4s 一轮，箭头不会僵住。
 	var pulse: float = arrow_pulse()
+	# 反转中段箭头淡出再淡入（RING_FLIP_MIN）：视觉上读作「箭头掉了个头」
+	var arrow_fade: float = 1.0 - (1.0 - RING_FLIP_MIN) * sin(PI * clampf(_flip_t, 0.0, 1.0))
 	for deg in RING_ARROW_ANGLES:
 		var tri: PackedVector2Array = LayoutScript.ring_arrow(float(deg), _clockwise)
 		var local := PackedVector2Array()
 		for v in tri:
 			local.append(v - origin)
-		node.draw_colored_polygon(local, Color(col.r, col.g, col.b, col.a * pulse))
+		node.draw_colored_polygon(local, Color(col.r, col.g, col.b, col.a * pulse * arrow_fade))
 
 
 # 椭圆弧用折线近似（CanvasItem 只有圆形的 draw_arc）

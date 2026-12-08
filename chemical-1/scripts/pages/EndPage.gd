@@ -243,6 +243,9 @@ func _on_end_restart() -> void:
 
 # -------- 搬运自 scripts/GameUI.gd 第 2607-2635 行 --------
 func _show_end_page(custom_text: String) -> void:
+	# 结算页出现前把屏幕抖动归零：否则整页偏移会带进结算页（位置是布局真值）
+	if _ui.ui_fx != null:
+		_ui.ui_fx.reset()
 	# 已被 _refresh_ui 反复调用：已在结算页时只刷新数据，不重播淡入 / 入场动画（否则每帧闪一下）
 	var already_shown: bool = _ui.end_page.visible and is_equal_approx(_ui.end_page.modulate.a, 1.0)
 	_ui.start_page.visible = false
