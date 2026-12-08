@@ -1,6 +1,7 @@
 # UI 视觉打磨推进计划
 
-> **最后更新**: 2026-12-06（§6 核对表复核：§5.2 桌面区 / §7.1 动效两项由 ❌ 翻 ✅，§5.3 悬停展开记为「不做」；§6.1 五条冲突按现状保留；M3 已结项，见 `M3_PROGRESS_PLAN.md`）
+> **最后更新**: 2026-12-08（新增 §15「M3 后画面反馈 批次 1–4」：族炸震屏 / 方向环翻转 / 气态牌升空 / 胜利揭晓
+> + 名次榜；含 `--no-shake` / `--no-reveal` 两个静态开关与 4 个套件的断言账）
 > **当前状态**: P1 / P1.x / P2 / P3 / P5 / P6 / P7 / P8 / P9 / P10 / P10.1 / P11 / P12 / P13 完成；移动端触屏 A1/B/C、A6-1（`--touch-ui` 桌面预览触控档）、A6-2（出牌面板自动折行 + 触屏按钮 48）与 v14.5 第零关反馈修复已落地（见 ARCHITECTURE §12）。**未展开**：P4《美术升级方向》其余条目（核对结果见 §6）  
 > **相关文档**: [ARCHITECTURE.md](./ARCHITECTURE.md) 第 8 节「表现层 - GameUI.gd」
 
@@ -24,6 +25,8 @@
 | **P11** | 游戏页工具按钮统一画风（`_style_game_tool_buttons()` 接管样式 + 几何归一） | ✅ 完成（见 §8.8） |
 | **P12** | 化学规则收口：假化合物拦截 + 顺序约束只作用于被指定玩家（非 UI 改动） | ✅ 完成（2026-11-04；见 GAMEPLAY_RULES §9 / §16.2、COMPOUND_MECHANISM_COMPARISON §6） |
 | **批次 A** | P4 批次 A 的纯代码条目：F1 多价元素卡面溢出 / F2 触屏拖拽死区 / A1 按钮·日志·价态 chip / A2 手牌·桌面动效 / A3 出牌·抽牌·弃牌动画 | ✅ 完成（2026-11-04，见 §13） |
+| **批次 1–3** | M3 后画面反馈：族炸整页震屏 + 移动端短振 / 方向反转时方向环翻转 / 气态单质升空离场 | ✅ 完成（commit `49c6a1e`，见 §15.1–15.3） |
+| **批次 4** | 结算页胜利揭晓 + 名次榜（一局一次，播完自动淡出；`--no-reveal` 可关） | ✅ 完成（2026-12-08，见 §15.4） |
 | **P4** | 美术升级方向文档的其余条目（卡牌重绘 / 字体 / 图标 / 音频 / A5 悬停与选中放大） | ⏳ 未展开（§6 核对表 26 行：✅12 / △1 / ❌12 / —1（字体，设计稿自注「暂不加入」）；按 §6.2 分批次 A（纯代码）/ 批次 B（需素材）推进；§6.1 的五条冲突已按现状保留） |
 
 ---
@@ -1257,5 +1260,98 @@ Godot_v4.7.2-stable_win64.exe --path . --touch-ui
 
 **验收**：38 套测试全绿（38 + `verify_touch_flag --touch-ui` = 39 次运行）；`verify_auto_play` 41 条全过、
 `verify_hand_layout`（含新增 10 条预算断言）全过；`verify_log_panel` / `verify_tutorial_layout` / `verify_action_panel_fit` 不受影响。
+
+---
+
+## 15. M3 后画面反馈（批次 1–4）
+
+**来历**：M3 收口（`M3_PROGRESS_PLAN.md`）之后，牌桌本身已经对了，剩下的全是「打出去那一下的反馈」——
+一次族炸只有音效、方向反转只能去读状态栏文字、气态牌和别的牌一样「啪」地消失、结算页只有静态数字。
+四批共性是**只写表现量**（`position` / `modulate` / `scale` / `visible`），不碰 `players` / `table_cards` /
+`state_hash`，也不给刷新循环加中断点；每批都带一个能单独跑的套件。
+
+| 批次 | 内容 | 模块 | 套件 |
+|---|---|---|---|
+| 1（E1） | 族炸**整页震屏** + 移动端 45ms 短振 | `ui/ScreenFx.gd`（新） | `verify_screen_fx` 35 条（新） |
+| 2（E2） | 方向反转时**方向环翻转** | `ui/DirectionRing.gd` | `verify_direction_ring` 62 → 80 条 |
+| 3（E3） | 气态单质**升空**离场 | `ui/TableArea.gd` / `ui/CardMotion.gd` | `verify_gas_ascend` 24 条（新） |
+| 4（E4） | 结算页**胜利揭晓 + 名次榜** | `ui/VictoryReveal.gd`（新） | `verify_victory_reveal` 75 条（新） |
+
+### 15.1 批次 1（E1）：族炸震屏 + 振动
+
+| 项 | 内容 |
+|---|---|
+| 做什么 | 打出族炸时整页沿**衰减正弦**抖一下（横向 3 个来回 6px、纵向 4 个来回 3.3px，260ms），手机上再 `Input.vibrate_handheld(45)` |
+| 为什么动 `game_page.position` | 底板 / 席位卡 / 桌面 / 方向环 / 手牌全在 `GamePage` 下 —— 动它一次全部一起抖，且不与子节点自己的 `position` 补间（幽灵牌 / 小卡入场）抢同一批属性 |
+| 单一钩子 | `GameFlow` 的 `CLAN_BOMB` 分支一处调用，覆盖玩家 / AI / 联机三条出族炸路径 |
+| 三条不变量 | ① 抖完必须归零（`reset()` 钉回布局基准，`_show_start_page()` 也调）；② 同一时刻只跑一条补间（连炸时后一手直接放弃，否则两条同写 `position` 会停在偏移上）；③ `--no-shake` 只静画面与振动，音效照旧 |
+| 采样方式 | `tween_method` 采 `(1-p)` 衰减的正弦，而不是 4 段 `tween_property` 链 —— 收尾必然为 0，不需要对齐四段时长 |
+| 测试 | `verify_screen_fx` 35 条：振幅 / 时长 / 归零 / 连击只算一次 / 页面不可见时不抖 / `--no-shake` 静态解析 |
+
+### 15.2 批次 2（E2）：方向环翻转
+
+| 项 | 内容 |
+|---|---|
+| 问题 | 方向反转后环上的箭头要等下一圈才「看起来反了」，而状态栏文字已经写「逆时针」——同一屏两套说法 |
+| 做法 | 换向瞬间 **信息先行**：方向标志（`is_clockwise`）与相位立刻翻，只有环色（蓝 → 橙）与箭头 `alpha`（淡到 12% 再回满）走 420ms 平滑 |
+| 边界 | 环隐藏（结算 / 开始页）时不推进过渡，避免回来时停在半透明；`reset()` 恢复到 100% |
+| 测试 | `verify_direction_ring` 62 → 80 条：换向当帧 `is_clockwise` 即翻 / 颜色在 420ms 内线性到位 / 箭头先降后满 / 隐藏期间 `tick()` 不改颜色 / 反向再反向不叠加 |
+
+### 15.3 批次 3（E3）：气态单质升空
+
+| 项 | 内容 |
+|---|---|
+| 问题 | 清桌时所有小卡一起消失，气态单质（H₂ / O₂ / N₂ / F₂ / Cl₂）没有任何「它应该飘走」的暗示 |
+| 做法 | `TableArea` 给每张小卡刻 `meta("table_pattern")`；`CardMotion` 见气态 → 入场先上浮 6px 再落位，离场生成 `GasRiseGhost` 升空 **110px + 左右 10px 漂移 + 700ms 淡出** |
+| 覆盖路径 | 清桌（`_clear_table`）与换桌（新一手盖掉旧一手）两条都升空；复用同一批小卡的分支不升空（那几张没离场） |
+| 踩坑 | 清小卡前必须 `kill()` 它身上的补间，否则下一帧还有 `tween_property` 往已释放节点写 `position`（日志刷 `Lambda capture freed`） |
+| 测试 | `verify_gas_ascend` 24 条：小卡刻着 `table_pattern` / 气态入场 ≤ 6px 上浮且回槽位、非气态不浮 / 清桌与换桌都生成 `GasRiseGhost`（110px + 700ms + 自己回收）/ 混合手只升气态那几张 / 复用的牌不升空 |
+
+### 15.4 批次 4（E4）：胜利揭晓 + 名次榜
+
+**问题**：一局打完，结算页第一帧就把「胜利！」和三个数字全摆好了 —— 没有「揭晓」那一下；
+而牌局其实早就知道名次（谁先出完、各家还剩几张），只是没画出来。8 人局里等了两分钟的那几位，
+尤其需要一个能看懂的落点。
+
+**为什么盖在结算页上、不抢在它前面切页**（本批唯一的结构决定）：`_refresh_ui()` 在
+`is_game_over()` 期间**每帧**都会调 `_show_end_page()`。想在它前面插一个「先播 1.9 秒再进结束页」的
+状态机，等于给刷新循环加一个必须幂等的中断点 —— AI / 联机 / 退出三条路径都会踩。改成「结束页照常建、
+揭晓层压在上面」：揭晓层只是 `end_page` 的一个子节点，播完 `visible = false`，
+结束页的淡入 / 入场动画一行都不用改。
+
+| 项 | 内容 |
+|---|---|
+| 装配 | `GameUI.ui_reveal = VictoryRevealScript.new(self)`（`_init`）→ `set_enabled(not no_reveal_requested(...))`（`_ready`）；`_show_start_page()` 里 `reset()` |
+| 接线 | `EndPage._show_end_page()`：`_fill_end_page()` 之后、`already_shown` 提前返回之前 —— `if custom_text == "" and _ui.ui_reveal != null: play(_ui.game_manager)` |
+| 触发条件 | 真分胜负（`get_winner() != null`）且是正常结算（`custom_text == ""`）；退出 / 初始化失败不播 |
+| 节点树 | `end_page/VictoryReveal`（`Control` 铺满、`z_index 60`、`MOUSE_FILTER_STOP`）→ `RevealDim`（压暗 45%）+ `RevealCard`（520 宽白卡）→ `RevealTitle` / `RevealSub` / `RevealDivider` / `RevealRow0..N`（每行 `Rank` / `Name` / `Hand` 三个 Label） |
+| 版式 | `ROW_H 36` / `ROW_STEP 40` / `ROW_TOP 104` / `PANEL_HEAD 116` / `PANEL_BOTTOM 26`；高 = 116 + 行数×40 + 26 → 4 人 302、8 人 462（648 画布居中后 y = 173 / 93，都不越界） |
+| 时序（一条 Tween） | 压暗 180ms → 卡片淡入 + `scale 0.9 → 1`（`TRANS_BACK`，延迟 120ms，280ms）→ 行从 340ms 起逐行错开 70ms 淡入并上移 14px（220ms）→ 末行落位后停 950ms → 260ms 淡出 → `visible = false`。总长由 `_hold_seconds()` 给出：4 人 1.72s / 8 人 2.0s |
+| 名次规则 | 胜者优先 → 手牌少优先 → 座位号小优先（`build_ranking()` 纯函数，返回 `{seat, name, hand, winner, is_ai, rank}`，与画法无关） |
+| 文案 | 人类获胜「胜利！」（主题蓝）/ AI 获胜「本局结束」（中性色）；副标题 `获胜者：<玩家名>` + 「共 N 回合」；余牌 `出完` / `剩 N 张` |
+| 配色 | 胜者行：主题蓝 12% 底 + 蓝字；其余行：`END_C_STAT_BG` + 灰字（与结算页统计块同款） |
+| 一局一次 | `_played_gm` 直接比 GameManager 实例（每局 `new` 一个）：同局反复进结算页不重播、换局自然重放；`play_count()` 只在真播时 +1 |
+| 收尾 | 播完 `visible = false` + `MOUSE_FILTER_IGNORE` + `modulate.a = 1`（节点留着，下次不重建）；`reset()` 立刻 `kill()` 补间再 `queue_free()`，否则下次进结算页会凭空出现半透明遮罩 |
+| 开关 | `--no-reveal`（静态纯函数 `no_reveal_requested()`，与 `--no-shake` / `--net-trace` 同款）：结算页信息一条不少，只是不播揭晓 |
+
+**踩坑**：
+
+1. `_destroy()` 必须先 `kill()` 补间再 `queue_free()` 节点 —— 反过来同一帧后续的 `tween_property`
+   会往已释放对象写属性，日志刷 `previously freed`（本批第一版就踩了）。
+2. 行的淡入起点是 `base_y + 14`，终点必须提前记进 `meta("base_y")`；拿「当前位置」当终点，
+   中途重播会一行比一行低。
+3. `_ui._start_label()` 没有返回类型标注（`Variant`），`var x := _ui._start_label(...)` 在 `-s` 脚本里
+   直接编译失败（`Cannot infer the type of "x"`）→ 一律显式写 `var x: Label = ...`。
+4. headless 下页面尚未排版，`page.size` 是 0 → `_canvas_size()` 回落到 1152×648，
+   否则卡片会被居中到左上角，越界断言全崩。
+
+### 15.5 验收
+
+| 项 | 结果 |
+|---|---|
+| `tests/verify_victory_reveal.gd`（新，**75 条**） | 装配 / 结构（白卡·圆角 8·阴影·pivot 居中·字号下限 14）/ 名次（排序·同手牌→座位·`出完` 文案·行不重叠·胜者高亮）/ 动画（起始全透明·0.45s 显形·播完隐形且放开点击·alpha 复位）/ 幂等（同局 3 次只播 1 次·换局重播）/ 边界（退出·初始化失败不播·`reset()` 立刻收干净）/ 8 人局（8 行·面板在画布内·字号下限）/ 开关（`--no-reveal`） |
+| 全量 | **65/65 PASSED** —— `verify_end_page` 108 条、`verify_screen_fx` 35 条、`verify_gas_ascend` 24 条、`verify_direction_ring` 80 条均无回归 |
+| 人工（待做） | 3 / 5 / 8 人局各打一局到分出胜负：名次与实况一致、够读完（约 1.7–2.0s）、播完结算卡按钮可点；中途退出不播；`--no-reveal` 下结算页与之前完全一样 |
+
 
 

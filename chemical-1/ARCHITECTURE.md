@@ -1,7 +1,7 @@
 # 化学碰撞 — 程序架构与实现文档
 
-> **版本**: 15.6  
-> **日期**: 2026-12-01  
+> **版本**: 15.7  
+> **日期**: 2026-12-08  
 > **引擎**: Godot 4.x / GDScript
 
 ---
@@ -404,7 +404,7 @@ tutorial · net` 的 22 个模块里（AI 策略更早拆到了 `AIPlayer.gd`）
 | 5 | **不改测试**：任何「必须改 `tests/*.gd` 才能过」的改动都算方案错了，回退重做 | 62 套测试是验收基线；改测试等于把尺子改短 |
 | 6 | **「闸门 + 复位」的副作用，复位必须写在所有分支都会走到的位置**；跨手 / 跨帧的副作用优先按 `turn_count` 这类令牌判定，而不是裸布尔 | Slice 2b 的手牌复用路径提前 `return`，把 `ai_triggered = false` 留在重建分支里 → 第一台 AI 打完、人类手牌没变化 → 第二台 AI 永远排不上定时器，单机对局第一手之后必卡（49 套测试全绿也照样发生，见 §8.0 刷新约定末条）。同类事故第二次出现在**引擎侧**：`_finish_clan_bomb_chain()`（族炸接炸链终局）换手却没 `turn_count += 1` → 令牌原地不动 → 单机停在「无人接炸！」后永不续局（见 §8.0 AI 排程末条） |
 
-#### 模块表（`_init()` 里的 27 个 `ui_*` 实例）
+#### 模块表（`_init()` 里的 29 个 `ui_*` 实例）
 
 | 模块 | 文件 | 行数 | 职责 |
 |---|---|---|---|
@@ -436,6 +436,8 @@ tutorial · net` 的 22 个模块里（AI 策略更早拆到了 `AIPlayer.gd`）
 | vote | `ui/VoteUI.gd` | 352 | 化合物质疑投票遮罩（只读快照：牌面 / 票型分母 / 倒计时 / 两个按钮） |
 | sfx | `ui/Sfx.gd` | 450 | 音频层（D25）：三条总线 / 9 个播放器 / 音量与静音 / 持久化 / 事件音效 |
 | audio | `pages/AudioPage.gd` | 207 | 音效小页（D25）：静音开关 / 两条推子 / 试听 / 入口文案同步 |
+| fx | `ui/ScreenFx.gd` | 126 | 屏幕级反馈（出牌反馈 §E1）：族炸**整页位移**（衰减正弦 6px / 260ms，只写 `game_page.position`，抖完归零）+ 移动端短振 45ms；`--no-shake` 整体关掉 |
+| reveal | `ui/VictoryReveal.gd` | 340 | 胜利揭晓 + 名次榜（出牌反馈 §E4）：结束页上压一层 `VictoryReveal`（`z_index 60`）→ 压暗 → 榜单卡弹入 → 逐行错峰落位 → 停留后淡出隐形；名次是纯函数 `build_ranking(gm)`；按 GameManager 实例去重，一局只播一次；`--no-reveal` 整体关掉 |
 
 > 行数是 2026-11-18 的快照，只用于判断「这次改动是不是搬对了地方」，不是契约。
 
@@ -1373,6 +1375,32 @@ step3: 上限弃牌 → "确认弃置" + "取消"
 联机：GameUI._process → OnlineUI._update_net → NetSession.host_step_ai(1)（1.2s 节流）→ 广播意图
 plan()：第0关放水 / 族炸链 / 常规（顺序→族炸→化合物→多分子→双原子→单质→pass）
 ```
+
+### 屏幕级反馈与结算揭晓（一次性演出）
+
+两件「只在某个时刻发生一次」的表现层动作，各自一个 `RefCounted` 模块，都不写任何局面数据：
+
+| 模块 | 文件 | 触发点 | 只写什么 | 收尾 / 开关 |
+|---|---|---|---|---|
+| `ui_fx` | `ui/ScreenFx.gd` | 打出族炸（`GameFlow` 处理结果时） | `game_page.position`（衰减正弦，6px / 260ms） | `reset()` 钉回布局基准；`--no-shake` 整体关掉（`no_shake_requested()`） |
+| `ui_reveal` | `ui/VictoryReveal.gd` | `_show_end_page()` 末尾（仅 `custom_text == ""` 且 `get_winner() != null`） | `end_page` 下新建 `VictoryReveal` 层的 `modulate` / `scale` / `visible` + 行 `position.y` | 播完 `visible = false` + `MOUSE_FILTER_IGNORE`；`reset()` 立刻 `queue_free`；`--no-reveal` 整体关掉（`no_reveal_requested()`） |
+
+**为什么揭晓层是结束页的子节点，而不是「先演完再切页」的页面状态**：`_refresh_ui()` 在
+`is_game_over()` 期间**每帧**都会调 `_show_end_page()` —— 想在它前面插一段「先播 1.9 秒再进结算页」，
+等于给刷新循环加一个必须幂等的中断点（AI / 联机 / 退出三条路径都会踩）。改成「结算页照常建、
+揭晓层压在上面」之后：`play()` 用 `_played_gm` 记住「这一局已经播过」（GameManager 每局 `new` 一个），
+重复进结算页不重播、换局自然重放，结束页的淡入与入场动画一行都不用改。`play()` 在
+`get_winner() == null`（中途退出 / 初始化失败）时直接返回 —— 那时没有名次可说。
+
+**名次榜是纯函数**：`VictoryReveal.build_ranking(gm)` → `{seat, name, hand, winner, is_ai, rank}`，
+排序 = 胜者优先 → 手牌少优先 → 座位号小优先，与画法无关。测试因此可以脱离动画直接断言名次
+（`verify_victory_reveal` 的 C 段），也顺带定义了 `winner_index = -1` 时的稳定顺序（虽然那种局面不播）。
+
+**一条补间算总时长**：`_animate()` 只建一条 `Tween`，全部 `.parallel()` + 显式 `.set_delay()`，
+总时长由 `_hold_seconds()` 精确给出（`ROW_START_MS + (n-1)·ROW_STAGGER_MS + ROW_MS + HOLD_MS`，
+4 人局 1.72s / 8 人局 2.0s），测试等一个数就能断言「播完了」。
+`_destroy()` 必须先 `kill()` 补间再 `queue_free()` 节点 —— 反过来会往已释放对象写属性，
+日志刷 `previously freed`。行淡入前把 `base_y` 记进 `meta`，中途重播才不会被「当前偏移」带走。
 
 ---
 

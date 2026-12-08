@@ -60,6 +60,7 @@ const SfxScript = preload("res://scripts/ui/Sfx.gd")
 const AudioPageScript = preload("res://scripts/pages/AudioPage.gd")
 # 屏幕级反馈（出牌反馈 §E1）：族炸整页位移 + 移动端振动；纯表现层，可与音效分开关
 const ScreenFxScript = preload("res://scripts/ui/ScreenFx.gd")
+const VictoryRevealScript = preload("res://scripts/ui/VictoryReveal.gd")
 
 # 模块实例：_init 里创建（见下方 _init 的注释）。
 # 命名避开 Control 自带的 theme / 已用的 toast_layer，统一 ui_ 前缀。
@@ -91,6 +92,7 @@ var ui_vote = null                       # 化合物质疑投票遮罩（D22 联
 var ui_sfx = null                        # 音频层（D25：总线 / 播放器 / 音量静音 / 事件音效）
 var ui_audio = null                      # 音效小页（D25：开始页「音效 ▸」）
 var ui_fx = null                         # 屏幕级反馈（族炸整页位移 + 移动端振动）
+var ui_reveal = null                     # 胜利揭晓 + 名次榜（出牌反馈 §E4）
 
 # ============================================================
 # 一、页面引用
@@ -314,6 +316,15 @@ static func no_shake_requested(args: Array) -> bool:
 	return false
 
 
+# 胜利揭晓开关（--no-reveal）：直接进结算页，不播揭晓层（录屏 / 无障碍 / 回归提速）。
+# 与 --no-shake 同款：纯函数、测试可直接喂参数。
+static func no_reveal_requested(args: Array) -> bool:
+	for raw in args:
+		if String(raw) == "--no-reveal":
+			return true
+	return false
+
+
 
 # ---- GamePage 内的 CanvasItem 层级 ----
 # z_index 优先于树顺序：运行时新增的浮层必须挂进对应层容器，
@@ -469,6 +480,7 @@ func _init() -> void:
 	ui_sfx = SfxScript.new(self)
 	ui_audio = AudioPageScript.new(self)
 	ui_fx = ScreenFxScript.new(self)
+	ui_reveal = VictoryRevealScript.new(self)
 
 
 # ============================================================
@@ -491,6 +503,7 @@ func _ready() -> void:
 	ui_sfx.setup()
 	# 屏幕级反馈默认开；--no-shake 时只静掉位移与振动，音效照旧（录屏 / 无障碍）
 	ui_fx.set_enabled(not no_shake_requested(touch_profile_args()))
+	ui_reveal.set_enabled(not no_reveal_requested(touch_profile_args()))
 	_ensure_page_backdrop()   # 必须先于任何页面淡入，否则第一帧会闪出窗口清屏色
 	_setup_pages()
 	_show_start_page()
@@ -712,6 +725,8 @@ func _fade_in_page(page) -> void:
 func _show_start_page() -> void:
 	# 回主页前先归零：抖到一半被切页时，残留的 position 会让主页整体偏移
 	ui_fx.reset()
+	# 揭晓层同理：留着可见会在下次进结算页时凭空出现半透明遮罩（还会挡住按钮）
+	ui_reveal.reset()
 	ui_router._show_start_page()
 
 # -------- 以下方法已搬进 scripts/pages/HelpPage.gd（Slice 4d 纯搬运，这里只留同名转发） --------

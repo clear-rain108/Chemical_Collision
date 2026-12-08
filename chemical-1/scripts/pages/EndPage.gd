@@ -258,6 +258,11 @@ func _show_end_page(custom_text: String) -> void:
 	if tut_page: tut_page.visible = false
 	# 先填数据（标题 / 统计 / 按钮去向），再淡入：观众看到的第一帧就是最终态
 	_fill_end_page(custom_text)
+	# 胜利揭晓（E4）：压在这一页之上播一次（只有真分胜负时才播；退出 / 失败跳过）。
+	# 放在 _fill_end_page 之后：名次榜读的就是填页面用的同一份局面。
+	# 幂等由 ui_reveal 内部按 GameManager 实例去重 —— 这条分支每帧都会被调到。
+	if custom_text == "" and _ui.ui_reveal != null:
+		_ui.ui_reveal.play(_ui.game_manager)
 	if already_shown:
 		return
 	_ui._fade_in_page(_ui.end_page)
